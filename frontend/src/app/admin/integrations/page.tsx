@@ -30,9 +30,9 @@ const SOURCES: { value: CalendarFeedSource; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-type FeedForm = { id?: number; name: string; source: CalendarFeedSource; url: string; is_active: boolean };
+type FeedForm = { id?: number; name: string; source: CalendarFeedSource; location: string; url: string; is_active: boolean };
 
-const EMPTY: FeedForm = { name: "", source: "airbnb", url: "", is_active: true };
+const EMPTY: FeedForm = { name: "", source: "airbnb", location: "", url: "", is_active: true };
 
 export default function AdminIntegrationsPage() {
   const qc = useQueryClient();
@@ -126,7 +126,10 @@ export default function AdminIntegrationsPage() {
             <TableBody>
               {rows.map((f) => (
                 <TableRow key={f.id}>
-                  <TableCell className="font-medium">{f.name}</TableCell>
+                  <TableCell className="font-medium">
+                    {f.name}
+                    {f.location ? <span className="block text-xs font-normal text-muted-foreground">{f.location}</span> : null}
+                  </TableCell>
                   <TableCell><Badge variant="secondary">{SOURCES.find((s) => s.value === f.source)?.label ?? f.source}</Badge></TableCell>
                   <TableCell className="text-sm">
                     {f.last_sync_status === "success" ? (
@@ -145,7 +148,7 @@ export default function AdminIntegrationsPage() {
                       <Button size="icon" variant="ghost" title="Sync now" onClick={() => sync.mutate(f.id)} disabled={sync.isPending}>
                         <RefreshCw className="h-4 w-4" />
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => setForm({ id: f.id, name: f.name, source: f.source, url: f.url, is_active: f.is_active })}>
+                      <Button size="sm" variant="outline" onClick={() => setForm({ id: f.id, name: f.name, source: f.source, location: f.location ?? "", url: f.url, is_active: f.is_active })}>
                         Edit
                       </Button>
                       <Button size="icon" variant="ghost" className="text-destructive" title="Delete" onClick={() => setDeleteFeed(f)}>
@@ -178,6 +181,10 @@ export default function AdminIntegrationsPage() {
                     {SOURCES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Location <span className="font-normal text-muted-foreground">(shown on the calendar)</span></Label>
+                <Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="e.g. 12 Lakefront Rd, Taupō" />
               </div>
               <div className="space-y-1.5">
                 <Label>iCal URL</Label>

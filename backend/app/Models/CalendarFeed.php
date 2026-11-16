@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
-    'name', 'source', 'url', 'is_active',
+    'name', 'source', 'location', 'url', 'is_active',
     'last_synced_at', 'last_sync_status', 'last_sync_message', 'events_count',
 ])]
 class CalendarFeed extends Model

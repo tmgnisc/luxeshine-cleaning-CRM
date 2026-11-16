@@ -18,7 +18,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-const STEPS = ["Service", "Duration", "Date & time", "Address", "Notes", "Confirm"];
+const STEPS = ["Services", "Duration", "Date & time", "Address", "Notes", "Confirm"];
 const STORE_KEY = "dtd_booking_wizard";
 
 function Wizard() {
@@ -29,8 +29,9 @@ function Wizard() {
   const currency = settings?.currency ?? "NZD";
 
   const [step, setStep] = useState(0);
-  const [serviceId, setServiceId] = useState<number | null>(null);
+  const [serviceIds, setServiceIds] = useState<number[]>([]);
   const [duration, setDuration] = useState(2);
+  const [durationTouched, setDurationTouched] = useState(false);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [addressId, setAddressId] = useState<number | null>(null);
@@ -38,7 +39,17 @@ function Wizard() {
   const [confirmed, setConfirmed] = useState<Booking | null>(null);
 
   const services = useQuery({ queryKey: ["public", "services"], queryFn: () => apiGet<Service[]>("public/services") });
-  const service = useMemo(() => services.data?.find((s) => s.id === serviceId), [services.data, serviceId]);
+  const selectedServices = useMemo(
+    () => (services.data ?? []).filter((s) => serviceIds.includes(s.id)),
+    [services.data, serviceIds],
+  );
+  const sumDefaultHours = useMemo(() => selectedServices.reduce((t, s) => t + s.default_duration_hours, 0), [selectedServices]);
+  const sumLineTotals = useMemo(() => selectedServices.reduce((t, s) => t + s.price_per_hour * s.default_duration_hours, 0), [selectedServices]);
+  const blendedRate = sumDefaultHours > 0 ? sumLineTotals / sumDefaultHours : 0;
+  const combined = useMemo(() => ({
+    min: selectedServices.reduce((t, s) => t + s.min_duration_hours, 0),
+    max: selectedServices.reduce((t, s) => t + s.max_duration_hours, 0),
+  }), [selectedServices]);
 
   // Restore persisted wizard state (e.g. after signing in).
   useEffect(() => {
@@ -46,8 +57,8 @@ function Wizard() {
       const raw = sessionStorage.getItem(STORE_KEY);
       if (raw) {
         const s = JSON.parse(raw);
-        if (s.serviceId) setServiceId(s.serviceId);
-        if (s.duration) setDuration(s.duration);
+        if (Array.isArray(s.serviceIds)) setServiceIds(s.serviceIds);
+        if (s.duration) { setDuration(s.duration); setDurationTouched(true); }
         if (s.date) setDate(s.date);
         if (s.time) setTime(s.time);
         if (s.notes) setNotes(s.notes);
@@ -59,20 +70,25 @@ function Wizard() {
   // Preselect service from ?service=slug.
   useEffect(() => {
     const slug = params.get("service");
-    if (slug && services.data && !serviceId) {
+    if (slug && services.data && serviceIds.length === 0) {
       const match = services.data.find((s) => s.slug === slug);
-      if (match) { setServiceId(match.id); setDuration(match.default_duration_hours); }
+      if (match) setServiceIds([match.id]);
     }
-  }, [params, services.data, serviceId]);
+  }, [params, services.data, serviceIds.length]);
+
+  // Keep duration in sync with the selected services until the customer edits it.
+  useEffect(() => {
+    if (!durationTouched && sumDefaultHours > 0) setDuration(sumDefaultHours);
+  }, [sumDefaultHours, durationTouched]);
 
   useEffect(() => {
-    sessionStorage.setItem(STORE_KEY, JSON.stringify({ serviceId, duration, date, time, notes, step }));
-  }, [serviceId, duration, date, time, notes, step]);
+    sessionStorage.setItem(STORE_KEY, JSON.stringify({ serviceIds, duration, date, time, notes, step }));
+  }, [serviceIds, duration, date, time, notes, step]);
 
   const availability = useQuery({
-    queryKey: ["public", "availability", serviceId, date, duration],
-    queryFn: () => apiGet<{ slots: AvailabilitySlot[] }>("public/availability", { params: { service_id: serviceId, date, duration } }),
-    enabled: !!serviceId && !!date && step === 2,
+    queryKey: ["public", "availability", serviceIds, date, duration],
+    queryFn: () => apiGet<{ slots: AvailabilitySlot[] }>("public/availability", { params: { service_ids: serviceIds, date, duration } }),
+    enabled: serviceIds.length > 0 && !!date && step === 2,
   });
 
   const addresses = useQuery({
@@ -84,7 +100,7 @@ function Wizard() {
   const create = useMutation({
     mutationFn: () =>
       apiSend<Booking>("post", "customer/bookings", {
-        service_id: serviceId, address_id: addressId, scheduled_date: date,
+        service_ids: serviceIds, address_id: addressId, scheduled_date: date,
         start_time: time, duration_hours: duration, customer_notes: notes || null,
       }),
     onSuccess: (booking) => {
@@ -95,8 +111,12 @@ function Wizard() {
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not place booking."),
   });
 
-  const price = service ? service.price_per_hour * duration : 0;
+  const price = Math.abs(duration - sumDefaultHours) < 0.001 ? sumLineTotals : blendedRate * duration;
   const today = new Date().toISOString().slice(0, 10);
+  const serviceNames = selectedServices.map((s) => s.name).join(", ");
+
+  const toggleService = (id: number) =>
+    setServiceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   if (confirmed) {
     return (
@@ -105,7 +125,7 @@ function Wizard() {
         <h1 className="text-2xl font-semibold">Booking confirmed!</h1>
         <p className="mt-2 text-muted-foreground">Your reference is <span className="font-semibold text-foreground">{confirmed.reference}</span>.</p>
         <Card className="mt-6 rounded-2xl text-left"><CardContent className="space-y-2 p-5 text-sm">
-          <Row label="Service" value={service?.name} />
+          <Row label="Services" value={serviceNames} />
           <Row label="When" value={`${formatDate(date)} at ${formatTime(time)}`} />
           <Row label="Duration" value={`${duration} hours`} />
           <Row label="Total" value={formatCurrency(price, currency)} />
@@ -137,26 +157,40 @@ function Wizard() {
 
       <Card className="mt-5 rounded-2xl">
         <CardContent className="p-6">
-          {/* Step 1: service */}
+          {/* Step 1: services (multi-select) */}
           {step === 0 && (
             <div className="space-y-3">
-              {services.data?.map((s) => (
-                <button key={s.id} onClick={() => { setServiceId(s.id); setDuration(s.default_duration_hours); }}
-                  className={cn("flex w-full items-center justify-between rounded-xl border p-4 text-left transition-colors", serviceId === s.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
-                  <div><p className="font-medium">{s.name}</p><p className="text-sm text-muted-foreground">{s.short_description}</p></div>
-                  <span className="font-semibold text-primary">{formatCurrency(s.price_per_hour, currency)}/h</span>
-                </button>
-              ))}
+              <p className="text-sm text-muted-foreground">Select one or more services for your visit.</p>
+              {services.data?.map((s) => {
+                const checked = serviceIds.includes(s.id);
+                return (
+                  <button key={s.id} onClick={() => toggleService(s.id)}
+                    className={cn("flex w-full items-center justify-between gap-3 rounded-xl border p-4 text-left transition-colors", checked ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+                    <div className="flex items-center gap-3">
+                      <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", checked ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40")}>
+                        {checked ? <Check className="h-3.5 w-3.5" /> : null}
+                      </span>
+                      <div><p className="font-medium">{s.name}</p><p className="text-sm text-muted-foreground">{s.short_description}</p></div>
+                    </div>
+                    <span className="shrink-0 font-semibold text-primary">{formatCurrency(s.price_per_hour, currency)}/h</span>
+                  </button>
+                );
+              })}
+              {selectedServices.length > 0 ? (
+                <div className="rounded-xl bg-primary/5 p-3 text-sm text-muted-foreground">
+                  {selectedServices.length} selected · suggested {sumDefaultHours}h · <span className="font-semibold text-foreground">{formatCurrency(sumLineTotals, currency)}</span>
+                </div>
+              ) : null}
             </div>
           )}
 
           {/* Step 2: duration */}
-          {step === 1 && service && (
+          {step === 1 && selectedServices.length > 0 && (
             <div className="space-y-4">
               <Label>How many hours do you need?</Label>
               <div className="flex flex-wrap gap-2">
-                {durationOptions(service).map((h) => (
-                  <button key={h} onClick={() => setDuration(h)}
+                {durationOptions(combined.min, combined.max).map((h) => (
+                  <button key={h} onClick={() => { setDuration(h); setDurationTouched(true); }}
                     className={cn("rounded-xl border px-4 py-2 text-sm font-medium", duration === h ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
                     {h}h
                   </button>
@@ -221,7 +255,7 @@ function Wizard() {
           {/* Step 6: confirm */}
           {step === 5 && (
             <div className="space-y-2 text-sm">
-              <Row label="Service" value={service?.name} />
+              <Row label="Services" value={serviceNames} />
               <Row label="Date & time" value={`${formatDate(date)} at ${formatTime(time)}`} />
               <Row label="Duration" value={`${duration} hours`} />
               <Row label="Address" value={addresses.data?.find((a) => a.id === addressId)?.label ?? "Selected address"} />
@@ -237,7 +271,7 @@ function Wizard() {
       <div className="mt-5 flex justify-between">
         <Button variant="outline" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Back</Button>
         {step < 5 ? (
-          <Button disabled={!canAdvance(step, { serviceId, date, time, user: !!user && user.role === "customer", addressId })} onClick={() => setStep((s) => s + 1)}>Continue</Button>
+          <Button disabled={!canAdvance(step, { services: serviceIds.length, date, time, user: !!user && user.role === "customer", addressId })} onClick={() => setStep((s) => s + 1)}>Continue</Button>
         ) : (
           <Button disabled={create.isPending || !addressId} onClick={() => create.mutate()}>
             {create.isPending ? "Booking…" : "Confirm booking"}
@@ -248,16 +282,18 @@ function Wizard() {
   );
 }
 
-function canAdvance(step: number, s: { serviceId: number | null; date: string; time: string; user: boolean; addressId: number | null }): boolean {
-  if (step === 0) return !!s.serviceId;
+function canAdvance(step: number, s: { services: number; date: string; time: string; user: boolean; addressId: number | null }): boolean {
+  if (step === 0) return s.services > 0;
   if (step === 2) return !!s.date && !!s.time;
   if (step === 3) return s.user && !!s.addressId;
   return true;
 }
 
-function durationOptions(service: Service): number[] {
+function durationOptions(min: number, max: number): number[] {
   const out: number[] = [];
-  for (let h = Math.ceil(service.min_duration_hours); h <= Math.floor(service.max_duration_hours); h++) out.push(h);
+  const lo = Math.max(1, Math.ceil(min));
+  const hi = Math.max(lo, Math.floor(max));
+  for (let h = lo; h <= hi; h++) out.push(h);
   return out;
 }
 
@@ -298,7 +334,7 @@ function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Addre
 }
 
 function Row({ label, value }: { label: string; value?: string }) {
-  return <div className="flex justify-between"><span className="text-muted-foreground">{label}</span><span className="font-medium">{value ?? "—"}</span></div>;
+  return <div className="flex justify-between gap-6"><span className="shrink-0 text-muted-foreground">{label}</span><span className="text-right font-medium">{value ?? "—"}</span></div>;
 }
 
 export default function BookPage() {

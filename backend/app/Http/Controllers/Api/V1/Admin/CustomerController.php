@@ -21,6 +21,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CustomerController extends Controller
 {
@@ -132,9 +133,53 @@ class CustomerController extends Controller
         }
         $customer->save();
 
+        if (array_key_exists('addresses', $data)) {
+            $this->syncAddresses($customer, $data['addresses']);
+        }
+
         $this->activity->log('customer.updated', $customer, $customer->getChanges());
 
         return $this->ok(new CustomerResource($customer->load(['user', 'addresses'])), 'Customer updated.');
+    }
+
+    /**
+     * Create or update the customer's addresses from the admin form.
+     *
+     * Rows carrying an `id` that belongs to this customer are updated in place;
+     * others are created. An address flagged default demotes the rest so only
+     * one default ever remains. Omitted addresses are left untouched (historical
+     * bookings reference them via their address snapshot).
+     *
+     * @param  array<int, array<string, mixed>>  $addresses
+     */
+    private function syncAddresses(Customer $customer, array $addresses): void
+    {
+        foreach ($addresses as $address) {
+            $payload = [
+                'label' => $address['label'],
+                'line1' => $address['line1'],
+                'line2' => $address['line2'] ?? null,
+                'area' => $address['area'],
+                'city' => $address['city'],
+                'access_instructions' => $address['access_instructions'] ?? null,
+            ];
+
+            $existing = ! empty($address['id'])
+                ? $customer->addresses()->whereKey($address['id'])->first()
+                : null;
+
+            if ($existing !== null) {
+                $existing->update($payload);
+                $model = $existing;
+            } else {
+                $model = $customer->addresses()->create($payload);
+            }
+
+            if ($address['is_default'] ?? false) {
+                $customer->addresses()->whereKeyNot($model->id)->update(['is_default' => false]);
+                $model->update(['is_default' => true]);
+            }
+        }
     }
 
     public function destroy(Customer $customer): JsonResponse
@@ -173,5 +218,40 @@ class CustomerController extends Controller
             ->paginate($this->perPage($request));
 
         return $this->paginated($bookings, BookingResource::class);
+    }
+
+    public function export(Request $request): StreamedResponse
+    {
+        $customers = Customer::query()
+            ->with('user')
+            ->withCount('bookings')
+            ->withSum(['bookings as lifetime_spend' => fn ($q) => $q->where('status', BookingStatus::Completed->value)], 'total_price')
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $term = '%'.$request->string('search').'%';
+                $q->whereHas('user', fn ($u) => $u->where('name', 'like', $term)->orWhere('email', 'like', $term)->orWhere('phone', 'like', $term));
+            })
+            ->orderByDesc('created_at')
+            ->get();
+
+        $filename = 'customers-'.now()->format('Y-m-d').'.csv';
+
+        return response()->streamDownload(function () use ($customers) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, ['Name', 'Email', 'Phone', 'Customer since', 'Bookings', 'Lifetime spend', 'Notes']);
+
+            foreach ($customers as $customer) {
+                fputcsv($handle, [
+                    $customer->user?->name,
+                    $customer->user?->email,
+                    $customer->user?->phone,
+                    $customer->customer_since?->toDateString(),
+                    (int) ($customer->bookings_count ?? 0),
+                    (float) ($customer->lifetime_spend ?? 0),
+                    $customer->notes,
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
     }
 }

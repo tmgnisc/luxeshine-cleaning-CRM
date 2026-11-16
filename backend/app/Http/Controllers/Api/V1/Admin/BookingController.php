@@ -37,7 +37,7 @@ class BookingController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = $this->filtered($request)->with(['customer.user', 'service', 'cleaner.user']);
+        $query = $this->filtered($request)->with(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
         $this->applySort($query, $request, ['scheduled_date', 'created_at', 'total_price', 'status'], '-scheduled_date');
 
         return $this->paginated($query->paginate($this->perPage($request)), BookingResource::class);
@@ -53,7 +53,7 @@ class BookingController extends Controller
 
     public function show(Booking $booking): JsonResponse
     {
-        $booking->load(['customer.user', 'service', 'cleaner.user', 'address', 'review', 'statusHistory.changedBy']);
+        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user', 'address', 'review', 'statusHistory.changedBy']);
 
         return $this->ok(new BookingResource($booking));
     }
@@ -102,6 +102,16 @@ class BookingController extends Controller
 
     public function assign(AssignCleanerRequest $request, Booking $booking): JsonResponse
     {
+        if ($request->has('cleaner_ids')) {
+            $ids = array_map('intval', (array) $request->input('cleaner_ids', []));
+            $booking = $this->bookings->assignCleaners($booking, $ids, $request->user());
+            $this->activity->log('booking.assigned', $booking, ['cleaner_ids' => $ids]);
+
+            $message = $ids === [] ? 'Cleaners unassigned.' : count($ids).' cleaner(s) assigned.';
+
+            return $this->ok(new BookingResource($booking), $message);
+        }
+
         $cleanerId = $request->input('cleaner_id') !== null ? (int) $request->input('cleaner_id') : null;
         $booking = $this->bookings->assignCleaner($booking, $cleanerId, $request->user());
         $this->activity->log('booking.assigned', $booking, ['cleaner_id' => $cleanerId]);
@@ -164,7 +174,9 @@ class BookingController extends Controller
     public function availableCleaners(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'service_id' => ['required', 'integer', 'exists:services,id'],
+            'service_id' => ['required_without:service_ids', 'nullable', 'integer', 'exists:services,id'],
+            'service_ids' => ['required_without:service_id', 'array', 'min:1'],
+            'service_ids.*' => ['integer', 'exists:services,id'],
             'date' => ['required', 'date'],
             'start_time' => ['required', 'date_format:H:i'],
             'duration' => ['required', 'numeric', 'min:0.5', 'max:24'],
@@ -172,17 +184,20 @@ class BookingController extends Controller
             'show_all' => ['nullable', 'boolean'],
         ]);
 
-        $service = Service::findOrFail($validated['service_id']);
+        $serviceIds = ! empty($validated['service_ids'])
+            ? array_map('intval', $validated['service_ids'])
+            : [(int) $validated['service_id']];
+        $services = Service::whereIn('id', $serviceIds)->get();
         $date = Carbon::parse($validated['date']);
         $showAll = (bool) ($validated['show_all'] ?? false);
         $excludeId = $validated['exclude_booking_id'] ?? null;
 
         $pool = $showAll
             ? Cleaner::with(['user', 'services', 'workingHours', 'timeOff'])->get()
-            : $this->availability->candidatePool($service);
+            : $this->availability->candidatePoolForServices($services);
 
-        $result = $pool->map(function ($cleaner) use ($service, $date, $validated, $excludeId) {
-            $verdict = $this->availability->evaluate($cleaner, $service, $date, $validated['start_time'], (float) $validated['duration'], $excludeId);
+        $result = $pool->map(function ($cleaner) use ($services, $date, $validated, $excludeId) {
+            $verdict = $this->availability->evaluateForServices($cleaner, $services, $date, $validated['start_time'], (float) $validated['duration'], $excludeId);
 
             return [
                 'id' => $cleaner->id,

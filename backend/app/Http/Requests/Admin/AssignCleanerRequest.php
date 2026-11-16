@@ -18,7 +18,9 @@ class AssignCleanerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'cleaner_id' => ['present', 'nullable', 'integer', Rule::exists('cleaners', 'id')],
+            'cleaner_id' => ['nullable', 'integer', Rule::exists('cleaners', 'id')],
+            'cleaner_ids' => ['nullable', 'array'],
+            'cleaner_ids.*' => ['integer', Rule::exists('cleaners', 'id')],
         ];
     }
 }

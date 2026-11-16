@@ -108,7 +108,9 @@ export interface Booking {
   address_id: number | null;
   customer?: { id: number; name: string; phone: string | null; email: string };
   service?: { id: number; name: string; slug: string };
+  services?: { id: number; name: string; slug: string; duration_hours: number; price_per_hour: number; line_total: number }[];
   cleaner?: { id: number; name: string; phone: string | null } | null;
+  cleaners?: { id: number; name: string; phone: string | null }[];
   address?: Address;
   review?: Review | null;
   status_history?: BookingStatusHistory[];
@@ -226,6 +228,7 @@ export interface CalendarFeed {
   id: number;
   name: string;
   source: CalendarFeedSource;
+  location: string | null;
   url: string;
   is_active: boolean;
   last_synced_at: string | null;
@@ -239,6 +242,7 @@ export interface CalendarEvent {
   id: number;
   feed_id: number;
   feed_name?: string;
+  feed_location?: string | null;
   source?: CalendarFeedSource;
   uid: string;
   summary: string | null;
@@ -248,6 +252,25 @@ export interface CalendarEvent {
   ends_on: string | null;
   is_checkin?: boolean;
   is_checkout?: boolean;
+}
+
+export interface PropertyReservation {
+  id: number;
+  uid: string;
+  summary: string | null;
+  location: string | null;
+  status: "reserved" | "blocked" | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  nights: number | null;
+}
+
+export interface PropertyCalendar {
+  id: number;
+  name: string;
+  location: string | null;
+  source: CalendarFeedSource;
+  events: PropertyReservation[];
 }
 
 export interface ScheduleDay {

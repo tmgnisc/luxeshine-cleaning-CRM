@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Http\Concerns\ApiResponses;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\BookingResource;
+use App\Models\Booking;
 use App\Models\Cleaner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,14 +19,14 @@ class DashboardController extends Controller
     {
         $cleaner = $this->cleaner($request);
 
-        $todayJobs = $cleaner->bookings()
+        $todayJobs = Booking::query()->forCleaner($cleaner->id)
             ->with(['service', 'customer.user', 'address'])
             ->whereDate('scheduled_date', today())
             ->whereIn('status', [BookingStatus::Confirmed->value, BookingStatus::InProgress->value, BookingStatus::Completed->value])
             ->orderBy('start_time')
             ->get();
 
-        $upcomingCount = $cleaner->bookings()
+        $upcomingCount = Booking::query()->forCleaner($cleaner->id)
             ->whereDate('scheduled_date', '>', today())
             ->whereIn('status', [BookingStatus::Pending->value, BookingStatus::Confirmed->value])
             ->count();

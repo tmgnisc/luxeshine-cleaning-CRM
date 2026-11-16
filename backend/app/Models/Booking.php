@@ -6,9 +6,11 @@ use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
 use Database\Factories\BookingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -55,9 +57,52 @@ class Booking extends Model
         return $this->belongsTo(Service::class);
     }
 
+    /**
+     * All services on this booking. The singular `service` is the primary
+     * (first) one, kept for backwards compatibility.
+     */
+    public function services(): BelongsToMany
+    {
+        return $this->belongsToMany(Service::class)
+            ->withPivot(['duration_hours', 'price_per_hour', 'line_total'])
+            ->withTimestamps();
+    }
+
     public function cleaner(): BelongsTo
     {
         return $this->belongsTo(Cleaner::class);
+    }
+
+    /**
+     * All cleaners assigned to this booking. The singular `cleaner` is the
+     * primary (first) one, kept for backwards compatibility.
+     */
+    public function cleaners(): BelongsToMany
+    {
+        return $this->belongsToMany(Cleaner::class)->withTimestamps();
+    }
+
+    /**
+     * Scope to bookings a cleaner is on, whether as the primary `cleaner_id` or
+     * as one of several assigned cleaners.
+     *
+     * @param  Builder<Booking>  $query
+     */
+    public function scopeForCleaner($query, int $cleanerId): void
+    {
+        $query->where(function ($q) use ($cleanerId) {
+            $q->where('cleaner_id', $cleanerId)
+                ->orWhereHas('cleaners', fn ($c) => $c->where('cleaners.id', $cleanerId));
+        });
+    }
+
+    public function isAssignedTo(int $cleanerId): bool
+    {
+        if ((int) $this->cleaner_id === $cleanerId) {
+            return true;
+        }
+
+        return $this->cleaners()->where('cleaners.id', $cleanerId)->exists();
     }
 
     public function address(): BelongsTo

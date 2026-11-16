@@ -53,8 +53,14 @@ export function BookingDetailSheet({
         {booking ? (
           <div className="space-y-5 py-4 text-sm">
             <Row label="Customer" value={booking.customer?.name} sub={booking.customer?.phone} />
-            <Row label="Service" value={booking.service?.name} />
-            <Row label="Cleaner" value={booking.cleaner?.name ?? "Unassigned"} />
+            <Row
+              label={booking.services && booking.services.length > 1 ? "Services" : "Service"}
+              value={booking.services && booking.services.length > 0 ? booking.services.map((s) => s.name).join(", ") : booking.service?.name}
+            />
+            <Row
+              label={booking.cleaners && booking.cleaners.length > 1 ? "Cleaners" : "Cleaner"}
+              value={booking.cleaners && booking.cleaners.length > 0 ? booking.cleaners.map((c) => c.name).join(", ") : (booking.cleaner?.name ?? "Unassigned")}
+            />
             <Row
               label="Address"
               value={booking.address_snapshot ? `${booking.address_snapshot.line1}, ${booking.address_snapshot.area}` : "—"}

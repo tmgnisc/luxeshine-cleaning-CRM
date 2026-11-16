@@ -132,6 +132,66 @@ class CalendarFeedTest extends TestCase
             ->assertJsonPath('data.last_sync_status', 'failed');
     }
 
+    public function test_a_feed_stores_and_returns_its_location(): void
+    {
+        Http::fake(['*' => Http::response($this->sampleIcs(), 200)]);
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->postJson('/api/v1/admin/calendar-feeds', [
+                'name' => 'Lakefront Home',
+                'source' => 'airbnb',
+                'location' => '12 Lakefront Rd, Taupō',
+                'url' => 'https://www.airbnb.com/calendar/ical/999.ics?t=xyz',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.location', '12 Lakefront Rd, Taupō');
+
+        $this->assertDatabaseHas('calendar_feeds', [
+            'name' => 'Lakefront Home',
+            'location' => '12 Lakefront Rd, Taupō',
+        ]);
+    }
+
+    public function test_the_multi_calendar_returns_each_property_with_its_reservations(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $feed = CalendarFeed::create([
+            'name' => 'Lakefront Home',
+            'source' => 'airbnb',
+            'location' => 'Taupō',
+            'url' => 'https://example.test/feed.ics',
+            'is_active' => true,
+        ]);
+        CalendarEvent::create([
+            'calendar_feed_id' => $feed->id,
+            'uid' => 'reservation-abc@airbnb.com',
+            'summary' => 'Reserved',
+            'starts_on' => '2026-11-15',
+            'ends_on' => '2026-11-18',
+            'status' => 'reserved',
+        ]);
+
+        // Inactive feeds are excluded from the multi-calendar.
+        CalendarFeed::create([
+            'name' => 'Paused Listing',
+            'source' => 'airbnb',
+            'url' => 'https://example.test/paused.ics',
+            'is_active' => false,
+        ]);
+
+        $response = $this->actingAs($admin)
+            ->getJson('/api/v1/admin/schedule/calendars?from=2026-11-01&to=2026-11-30')
+            ->assertOk();
+
+        $properties = collect($response->json('data'));
+        $this->assertCount(1, $properties);
+        $this->assertSame('Lakefront Home', $properties[0]['name']);
+        $this->assertSame('Taupō', $properties[0]['location']);
+        $this->assertSame('reserved', $properties[0]['events'][0]['status']);
+        $this->assertSame(3, $properties[0]['events'][0]['nights']);
+    }
+
     public function test_the_schedule_overlays_calendar_events(): void
     {
         $admin = User::factory()->admin()->create();

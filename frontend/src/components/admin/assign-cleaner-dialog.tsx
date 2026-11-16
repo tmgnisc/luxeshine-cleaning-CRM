@@ -1,17 +1,20 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { Booking } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 interface EligibleCleaner {
@@ -32,13 +35,27 @@ export function AssignCleanerDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
+  const [selected, setSelected] = useState<number[]>([]);
+
+  const serviceIds = booking?.services?.length ? booking.services.map((s) => s.id) : booking ? [booking.service_id] : [];
+
+  // Initialise the selection from whoever is already assigned.
+  useEffect(() => {
+    if (!open || !booking) return;
+    const current = booking.cleaners?.length
+      ? booking.cleaners.map((c) => c.id)
+      : booking.cleaner_id != null
+        ? [booking.cleaner_id]
+        : [];
+    setSelected(current);
+  }, [open, booking]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "assign-options", booking?.id],
     queryFn: () =>
       apiGet<EligibleCleaner[]>("admin/available-cleaners", {
         params: {
-          service_id: booking!.service_id,
+          service_ids: serviceIds,
           date: booking!.scheduled_date,
           start_time: booking!.start_time,
           duration: booking!.duration_hours,
@@ -49,59 +66,65 @@ export function AssignCleanerDialog({
     enabled: open && !!booking,
   });
 
+  const toggle = (id: number) => setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+
   const assign = useMutation({
-    mutationFn: (cleanerId: number | null) =>
-      apiSend("patch", `admin/bookings/${booking!.id}/assign`, { cleaner_id: cleanerId }),
+    mutationFn: () => apiSend("patch", `admin/bookings/${booking!.id}/assign`, { cleaner_ids: selected }),
     onSuccess: () => {
       toast.success("Assignment updated.");
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+      qc.invalidateQueries({ queryKey: ["admin", "booking", booking?.id] });
       onOpenChange(false);
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not assign cleaner."),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update assignment."),
   });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Assign cleaner</DialogTitle>
+          <DialogTitle>Assign cleaners</DialogTitle>
           <DialogDescription>
-            {booking ? `${booking.reference} · only eligible cleaners can be assigned.` : ""}
+            {booking ? `${booking.reference} · select one or more eligible cleaners.` : ""}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-80 space-y-2 overflow-y-auto">
+        <div className="max-h-80 space-y-1 overflow-y-auto rounded-xl border p-1">
           {isLoading ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Checking availability…</p>
+          ) : data?.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No cleaners found.</p>
           ) : (
-            data?.map((c) => (
-              <button
-                key={c.id}
-                disabled={!c.eligible || assign.isPending}
-                onClick={() => assign.mutate(c.id)}
-                className="flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm enabled:hover:border-primary enabled:hover:bg-primary/5 disabled:opacity-60"
-                title={c.reasons.join(" ")}
-              >
-                <span className="font-medium">{c.name}</span>
-                {c.eligible ? (
-                  <span className="flex items-center gap-1 text-primary">
-                    <Check className="h-4 w-4" /> ★ {c.rating_avg}
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <X className="h-3.5 w-3.5" /> {c.reasons[0]}
-                  </span>
-                )}
-              </button>
-            ))
+            data?.map((c) => {
+              const checked = selected.includes(c.id);
+              return (
+                <label
+                  key={c.id}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                    c.eligible ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
+                    checked && "bg-primary/5",
+                  )}
+                  title={c.reasons.join(" ")}
+                >
+                  <Checkbox checked={checked} disabled={!c.eligible} onCheckedChange={() => c.eligible && toggle(c.id)} />
+                  <span className="flex-1 font-medium">{c.name}</span>
+                  <span className="text-xs text-muted-foreground">{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
+                </label>
+              );
+            })
           )}
         </div>
 
-        {booking?.cleaner_id ? (
-          <Button variant="outline" onClick={() => assign.mutate(null)} disabled={assign.isPending}>
-            Unassign current cleaner
-          </Button>
-        ) : null}
+        <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between">
+          <span className="text-xs text-muted-foreground">{selected.length} selected</span>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button onClick={() => assign.mutate()} disabled={assign.isPending}>
+              {assign.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

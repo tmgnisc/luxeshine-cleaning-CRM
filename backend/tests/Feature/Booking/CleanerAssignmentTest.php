@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\VerificationStatus;
 use App\Models\Booking;
 use App\Models\User;
+use App\Notifications\BookingNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
@@ -115,5 +116,25 @@ class CleanerAssignmentTest extends TestCase
             ->patchJson("/api/v1/admin/bookings/{$booking->id}/assign", ['cleaner_id' => $cleaner->id])
             ->assertOk()
             ->assertJsonPath('data.cleaner_id', $cleaner->id);
+    }
+
+    public function test_assigning_a_cleaner_emails_the_staff_member(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $service = $this->makeService();
+        $customer = $this->makeCustomerWithAddress();
+        $cleaner = $this->makeCleaner($service);
+        $booking = $this->bookingFor($service, $customer);
+
+        $this->actingAs($admin)
+            ->patchJson("/api/v1/admin/bookings/{$booking->id}/assign", ['cleaner_id' => $cleaner->id])
+            ->assertOk();
+
+        Notification::assertSentTo(
+            $cleaner->user,
+            BookingNotification::class,
+            fn (BookingNotification $notification) => $notification->event === 'job_assigned'
+                && in_array('mail', $notification->via($cleaner->user), true),
+        );
     }
 }

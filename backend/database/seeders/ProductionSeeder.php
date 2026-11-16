@@ -67,6 +67,7 @@ class ProductionSeeder extends Seeder
         CalendarFeed::create([
             'name' => env('AIRBNB_ICAL_NAME', 'Airbnb Listing'),
             'source' => 'airbnb',
+            'location' => env('AIRBNB_ICAL_LOCATION'),
             'url' => $url,
             'is_active' => true,
         ]);

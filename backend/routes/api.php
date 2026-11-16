@@ -186,6 +186,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
 
         // Schedule
         Route::get('schedule', [ScheduleController::class, 'index']);
+        Route::get('schedule/calendars', [ScheduleController::class, 'calendars']);
 
         // Calendar feeds (Airbnb / third-party iCal integrations)
         Route::get('calendar-feeds', [CalendarFeedController::class, 'index']);
@@ -208,6 +209,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
 
         // Customers
         Route::get('customers', [CustomerController::class, 'index']);
+        Route::get('customers/export', [CustomerController::class, 'export']);
         Route::post('customers', [CustomerController::class, 'store']);
         Route::post('customers/bulk-delete', [CustomerController::class, 'bulkDestroy']);
         Route::get('customers/{customer}', [CustomerController::class, 'show']);

@@ -83,19 +83,29 @@ class PublicController extends Controller
     public function availability(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'service_id' => ['required', 'integer', 'exists:services,id'],
+            'service_id' => ['required_without:service_ids', 'nullable', 'integer', 'exists:services,id'],
+            'service_ids' => ['required_without:service_id', 'array', 'min:1'],
+            'service_ids.*' => ['integer', 'exists:services,id'],
             'date' => ['required', 'date', 'after_or_equal:today'],
             'duration' => ['nullable', 'numeric', 'min:0.5', 'max:24'],
         ]);
 
-        $service = Service::where('id', $validated['service_id'])->where('is_live', true)->firstOrFail();
+        $serviceIds = ! empty($validated['service_ids'])
+            ? array_map('intval', $validated['service_ids'])
+            : [(int) $validated['service_id']];
+        $services = Service::whereIn('id', $serviceIds)->where('is_live', true)->get();
+
+        if ($services->isEmpty()) {
+            abort(404);
+        }
+
         $date = Carbon::parse($validated['date']);
-        $duration = (float) ($validated['duration'] ?? $service->default_duration_hours);
+        $duration = (float) ($validated['duration'] ?? $services->sum(fn ($s) => (float) $s->default_duration_hours));
 
         $openMin = $this->toMinutes($this->settings->string('business_open_time', '08:00'));
         $closeMin = $this->toMinutes($this->settings->string('business_close_time', '20:00'));
 
-        $slots = $this->availability->daySlots($service, $date, $duration, $openMin, $closeMin);
+        $slots = $this->availability->daySlotsForServices($services, $date, $duration, $openMin, $closeMin);
 
         return $this->ok([
             'date' => $date->toDateString(),

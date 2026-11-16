@@ -1,5 +1,6 @@
 "use client";
 
+import { CustomerFormDialog } from "@/components/admin/customer-form-dialog";
 import { BulkActionBar } from "@/components/shared/bulk-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { Pagination } from "@/components/shared/pagination";
@@ -8,21 +9,16 @@ import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { EmptyState, LoadingRows } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
 import { useBulkSelect } from "@/hooks/use-bulk-select";
 import { useCurrency } from "@/hooks/use-settings";
 import { apiGetPage, apiSend, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { Booking, BulkDeleteResult, Customer } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Users } from "lucide-react";
+import { Download, Plus, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -37,12 +33,11 @@ export default function AdminCustomersPage() {
   const params = { page, per_page: 15, sort: "-created_at", ...(search ? { search } : {}) };
   const list = useQuery({ queryKey: ["admin", "customers", params], queryFn: () => apiGetPage<Customer>("admin/customers", { params }) });
 
-  const [form, setForm] = useState({ name: "", email: "", phone: "", send_invite: false });
-  const create = useMutation({
-    mutationFn: () => apiSend("post", "admin/customers", { ...form }),
-    onSuccess: () => { toast.success("Customer created."); qc.invalidateQueries({ queryKey: ["admin", "customers"] }); setShowNew(false); setForm({ name: "", email: "", phone: "", send_invite: false }); },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not create customer."),
-  });
+  const exportCsv = () => {
+    const qs = new URLSearchParams();
+    if (search) qs.set("search", search);
+    window.open(`/bff/admin/customers/export?${qs.toString()}`, "_blank");
+  };
 
   const rows = list.data?.data ?? [];
   const bulk = useBulkSelect(rows.map((c) => c.id));
@@ -61,7 +56,12 @@ export default function AdminCustomersPage() {
       <PageHeader
         title="Customers"
         subtitle={list.data ? `${list.data.meta.total} registered customers` : undefined}
-        actions={<Button onClick={() => setShowNew(true)}><Plus className="h-4 w-4" /> Add customer</Button>}
+        actions={
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={exportCsv}><Download className="h-4 w-4" /> Export CSV</Button>
+            <Button onClick={() => setShowNew(true)}><Plus className="h-4 w-4" /> Add customer</Button>
+          </div>
+        }
       />
 
       <Input placeholder="Search by name, email or phone…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="max-w-sm" />
@@ -113,7 +113,9 @@ export default function AdminCustomersPage() {
                   <TableCell>{c.bookings_count ?? 0}</TableCell>
                   <TableCell>{currency(c.lifetime_spend ?? 0)}</TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="outline" onClick={() => setHistoryFor(c)}>History</Button>
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setHistoryFor(c)}>History</Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -132,25 +134,8 @@ export default function AdminCustomersPage() {
         onDelete={() => bulkDelete.mutate()}
       />
 
-      {/* Create dialog */}
-      <Dialog open={showNew} onOpenChange={setShowNew}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Add customer</DialogTitle></DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1.5"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Phone</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.send_invite} onChange={(e) => setForm({ ...form, send_invite: e.target.checked })} />
-              Send account invite email
-            </label>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowNew(false)}>Cancel</Button>
-            <Button onClick={() => create.mutate()} disabled={create.isPending || !form.name || !form.email}>Create</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Create dialog (customer records are read-only once entered) */}
+      <CustomerFormDialog open={showNew} onOpenChange={setShowNew} customer={null} />
 
       {/* History drawer */}
       <CustomerHistorySheet customer={historyFor} onClose={() => setHistoryFor(null)} currency={currency} />

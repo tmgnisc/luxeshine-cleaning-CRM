@@ -20,7 +20,9 @@ class StoreBookingRequest extends FormRequest
         $customerId = $this->user()?->customer?->id;
 
         return [
-            'service_id' => ['required', 'integer', Rule::exists('services', 'id')->where('is_live', true)],
+            'service_id' => ['required_without:service_ids', 'nullable', 'integer', Rule::exists('services', 'id')->where('is_live', true)],
+            'service_ids' => ['required_without:service_id', 'array', 'min:1'],
+            'service_ids.*' => ['integer', Rule::exists('services', 'id')->where('is_live', true)],
             'address_id' => ['required', 'integer', Rule::exists('addresses', 'id')->where('customer_id', $customerId)],
             'scheduled_date' => ['required', 'date', 'after_or_equal:today'],
             'start_time' => ['required', 'date_format:H:i'],

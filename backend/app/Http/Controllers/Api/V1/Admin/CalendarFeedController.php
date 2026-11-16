@@ -93,6 +93,7 @@ class CalendarFeedController extends Controller
         return $request->validate([
             'name' => [$feed ? 'sometimes' : 'required', 'string', 'max:120'],
             'source' => ['sometimes', Rule::in(['airbnb', 'booking_com', 'vrbo', 'google', 'ical', 'other'])],
+            'location' => ['sometimes', 'nullable', 'string', 'max:255'],
             'url' => [$feed ? 'sometimes' : 'required', 'url', 'max:2048'],
             'is_active' => ['sometimes', 'boolean'],
         ]);

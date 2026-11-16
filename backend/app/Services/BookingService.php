@@ -12,6 +12,7 @@ use App\Models\Service;
 use App\Models\User;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -30,13 +31,18 @@ class BookingService
      */
     public function create(array $data, User $actor, BookingSource $source, bool $enforceCustomerRules): Booking
     {
-        $service = Service::findOrFail($data['service_id']);
+        $selection = $this->resolveServiceSelection($data);
+        $services = $selection['services'];
+        $primary = $services->first();
+
         $date = Carbon::parse($data['scheduled_date']);
         $startTime = $this->normalizeTime($data['start_time']);
-        $duration = (float) $data['duration_hours'];
+        $duration = isset($data['duration_hours']) ? (float) $data['duration_hours'] : $selection['default_duration'];
 
-        $this->assertServiceBookable($service, $enforceCustomerRules);
-        $this->assertDurationWithinBounds($service, $duration);
+        foreach ($services as $service) {
+            $this->assertServiceBookable($service, $enforceCustomerRules);
+        }
+        $this->assertDurationWithinCombinedBounds($selection['min_duration'], $selection['max_duration'], $duration);
         $this->assertWithinBusinessHours($startTime, $duration);
 
         if ($enforceCustomerRules) {
@@ -44,20 +50,24 @@ class BookingService
         }
 
         $address = isset($data['address_id']) ? Address::find($data['address_id']) : null;
-        $pricePerHour = (float) $service->price_per_hour;
+        $pricePerHour = $selection['blended_rate'];
         $overridden = false;
-        $total = round($pricePerHour * $duration, 2);
+        // Exact sum of line totals at the default duration; scale by the blended
+        // rate only when the admin overrides the duration (avoids cent drift).
+        $total = abs($duration - $selection['default_duration']) < 0.001
+            ? $selection['default_total']
+            : round($pricePerHour * $duration, 2);
 
         if (! $enforceCustomerRules && isset($data['total_price']) && (float) $data['total_price'] !== $total) {
             $total = round((float) $data['total_price'], 2);
             $overridden = true;
         }
 
-        $booking = DB::transaction(function () use ($data, $service, $date, $startTime, $duration, $address, $pricePerHour, $total, $overridden, $actor, $source) {
+        $booking = DB::transaction(function () use ($data, $services, $primary, $date, $startTime, $duration, $address, $pricePerHour, $total, $overridden, $actor, $source) {
             $booking = Booking::create([
                 'reference' => $this->generateReference(),
                 'customer_id' => $data['customer_id'],
-                'service_id' => $service->id,
+                'service_id' => $primary->id,
                 'cleaner_id' => null,
                 'address_id' => $address?->id,
                 'address_snapshot' => $address?->toSnapshot(),
@@ -75,21 +85,111 @@ class BookingService
                 'created_by' => $actor->id,
             ]);
 
+            $booking->services()->attach($this->servicePivot($services));
+
             $this->recordHistory($booking, null, BookingStatus::Pending, $actor, 'Booking created.');
 
             return $booking;
         });
 
-        // Optional cleaner assignment on admin creation.
-        if (! $enforceCustomerRules && ! empty($data['cleaner_id'])) {
-            $this->assignCleaner($booking, (int) $data['cleaner_id'], $actor);
+        // Optional cleaner assignment on admin creation (one or several).
+        $cleanerIds = $this->resolveCleanerIds($data);
+        if (! $enforceCustomerRules && $cleanerIds !== []) {
+            $this->assignCleaners($booking, $cleanerIds, $actor);
         }
 
-        $booking->load(['customer.user', 'service', 'cleaner.user']);
+        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
         $this->notifier->customer($booking, 'booking_received');
         $this->notifier->admins($booking, 'admin_new_booking');
 
         return $booking;
+    }
+
+    /**
+     * Normalise the selected services (one or many) into the collection plus the
+     * summed defaults used to price and size the booking.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{services: Collection<int, Service>, default_duration: float, blended_rate: float, min_duration: float, max_duration: float}
+     */
+    private function resolveServiceSelection(array $data): array
+    {
+        $ids = $data['service_ids'] ?? (isset($data['service_id']) ? [$data['service_id']] : []);
+        $ids = array_values(array_unique(array_map('intval', (array) $ids)));
+
+        if ($ids === []) {
+            throw ValidationException::withMessages(['service_ids' => ['Select at least one service.']]);
+        }
+
+        $byId = Service::whereIn('id', $ids)->get()->keyBy('id');
+        /** @var Collection<int, Service> $services */
+        $services = collect($ids)->map(fn ($id) => $byId->get($id))->filter()->values();
+
+        if ($services->isEmpty()) {
+            throw ValidationException::withMessages(['service_ids' => ['The selected services could not be found.']]);
+        }
+
+        $defaultDuration = (float) $services->sum(fn (Service $s) => (float) $s->default_duration_hours);
+        $defaultTotal = (float) $services->sum(fn (Service $s) => (float) $s->price_per_hour * (float) $s->default_duration_hours);
+        $blended = $defaultDuration > 0 ? round($defaultTotal / $defaultDuration, 2) : (float) $services->first()->price_per_hour;
+
+        return [
+            'services' => $services,
+            'default_duration' => $defaultDuration,
+            'default_total' => round($defaultTotal, 2),
+            'blended_rate' => $blended,
+            'min_duration' => (float) $services->sum(fn (Service $s) => (float) $s->min_duration_hours),
+            'max_duration' => (float) $services->sum(fn (Service $s) => (float) $s->max_duration_hours),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Service>  $services
+     * @return array<int, array<string, float>>
+     */
+    private function servicePivot(Collection $services): array
+    {
+        $pivot = [];
+
+        foreach ($services as $service) {
+            $hours = (float) $service->default_duration_hours;
+            $rate = (float) $service->price_per_hour;
+            $pivot[$service->id] = [
+                'duration_hours' => $hours,
+                'price_per_hour' => $rate,
+                'line_total' => round($rate * $hours, 2),
+            ];
+        }
+
+        return $pivot;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<int, int>
+     */
+    private function resolveCleanerIds(array $data): array
+    {
+        $ids = $data['cleaner_ids'] ?? (! empty($data['cleaner_id']) ? [$data['cleaner_id']] : []);
+
+        return array_values(array_unique(array_filter(array_map('intval', (array) $ids))));
+    }
+
+    /**
+     * The services on a booking, falling back to the primary service for
+     * legacy rows created before multi-service support.
+     *
+     * @return Collection<int, Service>
+     */
+    private function bookingServices(Booking $booking): Collection
+    {
+        $services = $booking->relationLoaded('services') ? $booking->services : $booking->services()->get();
+
+        if ($services->isEmpty()) {
+            return $booking->service ? collect([$booking->service]) : collect();
+        }
+
+        return $services;
     }
 
     /**
@@ -99,6 +199,7 @@ class BookingService
     {
         if ($cleanerId === null) {
             $previous = $booking->cleaner;
+            $booking->cleaners()->sync([]);
             $booking->update(['cleaner_id' => null]);
 
             if ($previous) {
@@ -107,15 +208,15 @@ class BookingService
                 $booking->setRelation('cleaner', null);
             }
 
-            return $booking->fresh(['customer.user', 'service', 'cleaner.user']);
+            return $booking->fresh(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
         }
 
         $cleaner = Cleaner::with(['user', 'services', 'workingHours', 'timeOff'])->findOrFail($cleanerId);
 
         if ($validate) {
-            $verdict = $this->availability->evaluate(
+            $verdict = $this->availability->evaluateForServices(
                 $cleaner,
-                $booking->service,
+                $this->bookingServices($booking),
                 $booking->scheduled_date,
                 (string) $booking->start_time,
                 (float) $booking->duration_hours,
@@ -129,11 +230,74 @@ class BookingService
             }
         }
 
+        $booking->cleaners()->sync([$cleaner->id]);
         $booking->update(['cleaner_id' => $cleaner->id]);
         $booking->load(['customer.user', 'service', 'cleaner.user']);
         $this->notifier->cleaner($booking, 'job_assigned');
 
         return $booking;
+    }
+
+    /**
+     * Assign several cleaners to a booking at once, enforcing eligibility for
+     * every selected cleaner against all of the booking's services. The primary
+     * `cleaner_id` tracks the first cleaner for backwards compatibility.
+     *
+     * @param  array<int, int>  $cleanerIds
+     */
+    public function assignCleaners(Booking $booking, array $cleanerIds, User $actor, bool $validate = true): Booking
+    {
+        $cleanerIds = array_values(array_unique(array_filter(array_map('intval', $cleanerIds))));
+
+        $previousIds = $booking->cleaners()->pluck('cleaners.id')->map(fn ($id) => (int) $id)->all();
+        if ($previousIds === [] && $booking->cleaner_id !== null) {
+            $previousIds = [(int) $booking->cleaner_id];
+        }
+
+        if ($validate && $cleanerIds !== []) {
+            $services = $this->bookingServices($booking);
+
+            foreach ($cleanerIds as $id) {
+                $cleaner = Cleaner::with(['user', 'services', 'workingHours', 'timeOff'])->findOrFail($id);
+                $verdict = $this->availability->evaluateForServices(
+                    $cleaner, $services, $booking->scheduled_date, (string) $booking->start_time, (float) $booking->duration_hours, $booking->id,
+                );
+
+                if (! $verdict['eligible']) {
+                    throw ValidationException::withMessages([
+                        'cleaner_ids' => array_map(fn (string $reason) => trim(($cleaner->user?->name ? $cleaner->user->name.': ' : '').$reason), $verdict['reasons']),
+                    ]);
+                }
+            }
+        }
+
+        $booking->cleaners()->sync($cleanerIds);
+        $booking->update(['cleaner_id' => $cleanerIds[0] ?? null]);
+
+        foreach (array_diff($cleanerIds, $previousIds) as $id) {
+            $this->notifyAssignedCleaner($booking, (int) $id, 'job_assigned');
+        }
+        foreach (array_diff($previousIds, $cleanerIds) as $id) {
+            $this->notifyAssignedCleaner($booking, (int) $id, 'job_unassigned');
+        }
+
+        return $booking->fresh(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
+    }
+
+    /**
+     * Send a job notification to a specific assigned cleaner by temporarily
+     * pointing the booking's primary cleaner relation at them.
+     */
+    private function notifyAssignedCleaner(Booking $booking, int $cleanerId, string $event): void
+    {
+        $cleaner = Cleaner::with('user')->find($cleanerId);
+
+        if ($cleaner === null) {
+            return;
+        }
+
+        $booking->setRelation('cleaner', $cleaner);
+        $this->notifier->cleaner($booking, $event);
     }
 
     /**
@@ -210,7 +374,12 @@ class BookingService
         $startTime = $this->normalizeTime($startTime);
         $duration ??= (float) $booking->duration_hours;
 
-        $this->assertDurationWithinBounds($booking->service, $duration);
+        $services = $this->bookingServices($booking);
+        $this->assertDurationWithinCombinedBounds(
+            (float) $services->sum(fn (Service $s) => (float) $s->min_duration_hours),
+            (float) $services->sum(fn (Service $s) => (float) $s->max_duration_hours),
+            $duration,
+        );
         $this->assertWithinBusinessHours($startTime, $duration);
 
         if ($enforceCustomerRules) {
@@ -220,7 +389,7 @@ class BookingService
 
         $unassigned = false;
 
-        DB::transaction(function () use ($booking, $newDate, $startTime, $duration, $actor, &$unassigned) {
+        DB::transaction(function () use ($booking, $services, $newDate, $startTime, $duration, $actor, &$unassigned) {
             $booking->update([
                 'scheduled_date' => $newDate->toDateString(),
                 'start_time' => $startTime,
@@ -231,15 +400,27 @@ class BookingService
                     : round((float) $booking->price_per_hour * $duration, 2),
             ]);
 
-            // If a cleaner was assigned but is no longer free, unassign and reset to pending.
-            if ($booking->cleaner_id !== null) {
-                $cleaner = $booking->cleaner()->with(['user', 'services', 'workingHours', 'timeOff'])->first();
-                $eligible = $cleaner && $this->availability->isEligible(
-                    $cleaner, $booking->service, $newDate, $startTime, $duration, $booking->id,
-                );
+            // Drop any assigned cleaner who is no longer free for the new slot.
+            $assignedIds = $booking->cleaners()->pluck('cleaners.id')->map(fn ($id) => (int) $id)->all();
+            if ($assignedIds === [] && $booking->cleaner_id !== null) {
+                $assignedIds = [(int) $booking->cleaner_id];
+            }
 
-                if (! $eligible) {
-                    $booking->update(['cleaner_id' => null, 'status' => BookingStatus::Pending]);
+            if ($assignedIds !== []) {
+                $stillEligible = [];
+                foreach ($assignedIds as $id) {
+                    $cleaner = Cleaner::with(['user', 'services', 'workingHours', 'timeOff'])->find($id);
+                    if ($cleaner && $this->availability->evaluateForServices($cleaner, $services, $newDate, $startTime, $duration, $booking->id)['eligible']) {
+                        $stillEligible[] = $id;
+                    }
+                }
+
+                if (count($stillEligible) !== count($assignedIds)) {
+                    $booking->cleaners()->sync($stillEligible);
+                    $booking->update([
+                        'cleaner_id' => $stillEligible[0] ?? null,
+                        'status' => $stillEligible === [] ? BookingStatus::Pending : $booking->status,
+                    ]);
                     $unassigned = true;
                 }
             }
@@ -247,14 +428,10 @@ class BookingService
             $this->recordHistory($booking, $booking->status, $booking->status, $actor, 'Booking rescheduled.');
         });
 
-        $booking->load(['customer.user', 'service', 'cleaner.user']);
+        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
         $this->notifier->customer($booking, 'booking_rescheduled');
 
-        if ($unassigned) {
-            // The previously assigned cleaner was notified via the job flow.
-        }
-
-        return $booking->fresh(['customer.user', 'service', 'cleaner.user']);
+        return $booking->fresh(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
     }
 
     public function cancel(Booking $booking, ?string $reason, User $actor, bool $enforceCustomerRules): Booking
@@ -326,11 +503,17 @@ class BookingService
         }
     }
 
-    private function assertDurationWithinBounds(Service $service, float $duration): void
+    /**
+     * Validate the booking duration against the combined bounds of all selected
+     * services (sum of each service's min/max).
+     */
+    private function assertDurationWithinCombinedBounds(float $min, float $max, float $duration): void
     {
-        if ($duration < (float) $service->min_duration_hours || $duration > (float) $service->max_duration_hours) {
+        if ($duration < $min || ($max > 0 && $duration > $max)) {
+            $minLabel = rtrim(rtrim(number_format($min, 1), '0'), '.');
+            $maxLabel = rtrim(rtrim(number_format($max, 1), '0'), '.');
             throw ValidationException::withMessages([
-                'duration_hours' => ["Duration must be between {$service->min_duration_hours} and {$service->max_duration_hours} hours for this service."],
+                'duration_hours' => ["Duration must be between {$minLabel} and {$maxLabel} hours for the selected service(s)."],
             ]);
         }
     }

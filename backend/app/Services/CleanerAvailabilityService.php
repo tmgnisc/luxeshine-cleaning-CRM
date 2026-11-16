@@ -26,6 +26,24 @@ class CleanerAvailabilityService
         float $duration,
         ?int $excludeBookingId = null,
     ): array {
+        return $this->evaluateForServices($cleaner, collect([$service]), $date, $startTime, $duration, $excludeBookingId);
+    }
+
+    /**
+     * Evaluate a cleaner against one or several services at once; the cleaner
+     * must be skilled in every service for the booking.
+     *
+     * @param  Collection<int, Service>  $services
+     * @return array{eligible: bool, reasons: array<int, string>}
+     */
+    public function evaluateForServices(
+        Cleaner $cleaner,
+        Collection $services,
+        CarbonInterface $date,
+        string $startTime,
+        float $duration,
+        ?int $excludeBookingId = null,
+    ): array {
         $reasons = [];
 
         if ($cleaner->verification_status !== VerificationStatus::Verified) {
@@ -40,8 +58,11 @@ class CleanerAvailabilityService
             $reasons[] = 'Cleaner account is deactivated.';
         }
 
-        if (! $this->hasSkill($cleaner, $service)) {
-            $reasons[] = 'Cleaner does not offer this service.';
+        $missing = $services->first(fn (Service $service) => ! $this->hasSkill($cleaner, $service));
+        if ($missing !== null) {
+            $reasons[] = $services->count() > 1
+                ? "Cleaner does not offer one of the selected services ({$missing->name})."
+                : 'Cleaner does not offer this service.';
         }
 
         [$startMin, $endMin] = $this->range($startTime, $duration);
@@ -97,13 +118,28 @@ class CleanerAvailabilityService
      */
     public function candidatePool(Service $service): Collection
     {
-        return Cleaner::query()
+        return $this->candidatePoolForServices(collect([$service]));
+    }
+
+    /**
+     * Candidate cleaners skilled in every one of the given services.
+     *
+     * @param  Collection<int, Service>  $services
+     * @return Collection<int, Cleaner>
+     */
+    public function candidatePoolForServices(Collection $services): Collection
+    {
+        $query = Cleaner::query()
             ->with(['user', 'services', 'workingHours', 'timeOff'])
             ->where('verification_status', VerificationStatus::Verified->value)
             ->where('is_available', true)
-            ->whereHas('user', fn ($u) => $u->where('is_active', true))
-            ->whereHas('services', fn ($s) => $s->where('services.id', $service->id))
-            ->get();
+            ->whereHas('user', fn ($u) => $u->where('is_active', true));
+
+        foreach ($services->pluck('id')->unique() as $serviceId) {
+            $query->whereHas('services', fn ($s) => $s->where('services.id', $serviceId));
+        }
+
+        return $query->get();
     }
 
     /**
@@ -113,13 +149,24 @@ class CleanerAvailabilityService
      */
     public function daySlots(Service $service, CarbonInterface $date, float $duration, int $openMin, int $closeMin, int $stepMin = 60): array
     {
-        $pool = $this->candidatePool($service);
+        return $this->daySlotsForServices(collect([$service]), $date, $duration, $openMin, $closeMin, $stepMin);
+    }
+
+    /**
+     * Start-time slots where at least one cleaner skilled in every service is free.
+     *
+     * @param  Collection<int, Service>  $services
+     * @return array<int, array{start_time: string, available: bool}>
+     */
+    public function daySlotsForServices(Collection $services, CarbonInterface $date, float $duration, int $openMin, int $closeMin, int $stepMin = 60): array
+    {
+        $pool = $this->candidatePoolForServices($services);
         $slots = [];
 
         for ($start = $openMin; $start + ($duration * 60) <= $closeMin; $start += $stepMin) {
             $startTime = $this->minutesToTime($start);
             $available = $pool->contains(
-                fn (Cleaner $cleaner) => $this->isEligible($cleaner, $service, $date, $startTime, $duration)
+                fn (Cleaner $cleaner) => $this->evaluateForServices($cleaner, $services, $date, $startTime, $duration)['eligible']
             );
 
             if ($available) {
@@ -171,7 +218,10 @@ class CleanerAvailabilityService
     private function hasOverlap(Cleaner $cleaner, CarbonInterface $date, int $startMin, int $endMin, ?int $excludeBookingId): bool
     {
         return Booking::query()
-            ->where('cleaner_id', $cleaner->id)
+            ->where(function ($q) use ($cleaner) {
+                $q->where('cleaner_id', $cleaner->id)
+                    ->orWhereHas('cleaners', fn ($c) => $c->where('cleaners.id', $cleaner->id));
+            })
             ->whereDate('scheduled_date', $date->toDateString())
             ->where('status', '!=', BookingStatus::Cancelled->value)
             ->when($excludeBookingId, fn ($q) => $q->where('id', '!=', $excludeBookingId))

@@ -8,6 +8,7 @@ use App\Http\Resources\BookingResource;
 use App\Http\Resources\CalendarEventResource;
 use App\Models\Booking;
 use App\Models\CalendarEvent;
+use App\Models\CalendarFeed;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,6 +57,58 @@ class ScheduleController extends Controller
             'date' => $date,
             'bookings' => $bookingsByDate->get($date, []),
             'events' => $eventsByDate->get($date, []),
+        ]);
+
+        return $this->ok($payload);
+    }
+
+    /**
+     * Multi-calendar (property timeline): every active feed as a row, with the
+     * reservations that overlap the requested range, so the admin can see all
+     * listings side by side like a channel manager.
+     */
+    public function calendars(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'from' => ['required', 'date'],
+            'to' => ['required', 'date', 'after_or_equal:from'],
+        ]);
+
+        $from = Carbon::parse($validated['from'])->startOfDay();
+        $to = Carbon::parse($validated['to'])->endOfDay();
+
+        $feeds = CalendarFeed::query()
+            ->where('is_active', true)
+            ->with(['events' => function ($q) use ($from, $to) {
+                $q->whereDate('starts_on', '<=', $to->toDateString())
+                    ->where(function ($inner) use ($from) {
+                        $inner->whereNull('ends_on')->orWhereDate('ends_on', '>=', $from->toDateString());
+                    })
+                    ->orderBy('starts_on');
+            }])
+            ->orderBy('name')
+            ->get();
+
+        $payload = $feeds->map(fn (CalendarFeed $feed) => [
+            'id' => $feed->id,
+            'name' => $feed->name,
+            'location' => $feed->location,
+            'source' => $feed->source,
+            'events' => $feed->events->map(function (CalendarEvent $event) {
+                $start = $event->starts_on;
+                $end = $event->ends_on ?? $event->starts_on;
+
+                return [
+                    'id' => $event->id,
+                    'uid' => $event->uid,
+                    'summary' => $event->summary,
+                    'location' => $event->location,
+                    'status' => $event->status,
+                    'starts_on' => $start?->toDateString(),
+                    'ends_on' => $event->ends_on?->toDateString(),
+                    'nights' => $start && $end ? max(0, $start->diffInDays($end)) : null,
+                ];
+            })->values(),
         ]);
 
         return $this->ok($payload);

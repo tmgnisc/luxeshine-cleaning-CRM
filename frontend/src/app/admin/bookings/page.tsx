@@ -195,14 +195,21 @@ export default function AdminBookingsPage() {
                       {formatTime(b.start_time)} · {b.duration_hours}h
                     </span>
                   </TableCell>
-                  <TableCell>{b.service?.name}</TableCell>
+                  <TableCell>
+                    {b.service?.name}
+                    {b.services && b.services.length > 1 ? <span className="ml-1 text-xs text-muted-foreground">+{b.services.length - 1}</span> : null}
+                  </TableCell>
                   <TableCell>{b.customer?.name}</TableCell>
                   <TableCell>
                     <button
                       onClick={() => setAssignFor(b)}
                       className={cn("text-left text-sm hover:underline", !b.cleaner && "text-primary")}
                     >
-                      {b.cleaner?.name ?? "Assign…"}
+                      {b.cleaners && b.cleaners.length > 0
+                        ? b.cleaners.length === 1
+                          ? b.cleaners[0].name
+                          : `${b.cleaners[0].name} +${b.cleaners.length - 1}`
+                        : (b.cleaner?.name ?? "Assign…")}
                     </button>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">{currency(b.total_price)}</TableCell>

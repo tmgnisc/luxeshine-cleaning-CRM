@@ -23,7 +23,8 @@ class JobController extends Controller
     {
         $cleaner = $this->cleaner($request);
 
-        $query = $cleaner->bookings()
+        $query = Booking::query()
+            ->forCleaner($cleaner->id)
             ->with(['service', 'customer.user', 'address'])
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('date_from'), fn ($q) => $q->whereDate('scheduled_date', '>=', $request->string('date_from')))
@@ -69,6 +70,6 @@ class JobController extends Controller
     private function ensureOwns(Request $request, Booking $booking): void
     {
         $cleaner = $request->user()->cleaner;
-        abort_unless($cleaner !== null && $booking->cleaner_id === $cleaner->id, 404, 'Resource not found.');
+        abort_unless($cleaner !== null && $booking->isAssignedTo($cleaner->id), 404, 'Resource not found.');
     }
 }

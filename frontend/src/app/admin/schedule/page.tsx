@@ -2,6 +2,7 @@
 
 import { BookingDetailSheet } from "@/components/admin/booking-detail-sheet";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
+import { MultiCalendar } from "@/components/admin/multi-calendar";
 import { PageHeader } from "@/components/shared/page-header";
 import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import {
   addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameDay, isSameMonth,
   startOfMonth, startOfWeek,
 } from "date-fns";
-import { CalendarPlus, ChevronLeft, ChevronRight, Home, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, Home, MapPin, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -35,6 +36,7 @@ const STATUS_CHIP: Record<BookingStatus, string> = {
 
 export default function AdminSchedulePage() {
   const qc = useQueryClient();
+  const [view, setView] = useState<"single" | "multi">("single");
   const [cursor, setCursor] = useState(new Date());
   const [selected, setSelected] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -97,7 +99,23 @@ export default function AdminSchedulePage() {
         title="Schedule"
         subtitle={format(cursor, "MMMM yyyy")}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setView("multi")}
+                className={cn("rounded-md px-3 py-1 text-sm font-medium transition", view === "multi" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                Multi
+              </button>
+              <button
+                type="button"
+                onClick={() => setView("single")}
+                className={cn("rounded-md px-3 py-1 text-sm font-medium transition", view === "single" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                Single
+              </button>
+            </div>
             <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, -1))}><ChevronLeft className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm" onClick={() => setCursor(new Date())}>Today</Button>
             <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, 1))}><ChevronRight className="h-4 w-4" /></Button>
@@ -106,6 +124,10 @@ export default function AdminSchedulePage() {
         }
       />
 
+      {view === "multi" ? (
+        <MultiCalendar cursor={cursor} />
+      ) : (
+        <>
       <p className="text-xs text-muted-foreground">Tip: drag a job to another day to reschedule it, click the <Plus className="inline h-3 w-3" /> on a day to add one, or click a job to open it.</p>
 
       <Card className="overflow-hidden rounded-2xl">
@@ -215,7 +237,12 @@ export default function AdminSchedulePage() {
                     <div>
                       <span className="font-medium">{ev.feed_name ?? "Calendar"}</span>
                       {ev.is_checkout ? <span className="ml-1 text-rose-600">· checkout (turnover clean)</span> : ev.is_checkin ? <span className="ml-1 text-violet-600">· check-in</span> : null}
-                      <span className="block text-xs text-muted-foreground">{ev.summary ?? "Reserved"}{ev.location ? ` · ${ev.location}` : ""}</span>
+                      <span className="block text-xs text-muted-foreground">{ev.summary ?? "Reserved"}</span>
+                      {ev.location ?? ev.feed_location ? (
+                        <span className="mt-0.5 flex items-center gap-1 text-xs text-violet-700">
+                          <MapPin className="h-3 w-3 shrink-0" />{ev.location ?? ev.feed_location}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -242,6 +269,8 @@ export default function AdminSchedulePage() {
           </div>
         </SheetContent>
       </Sheet>
+        </>
+      )}
 
       <BookingFormDialog open={showCreate} onOpenChange={setShowCreate} initialDate={createDate} />
       <BookingDetailSheet bookingId={detailId} open={detailId !== null} onOpenChange={(o) => !o && setDetailId(null)} />

@@ -20,6 +20,7 @@ class CalendarFeedResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'source' => $this->source,
+            'location' => $this->location,
             'url' => $this->url,
             'is_active' => $this->is_active,
             'last_synced_at' => $this->last_synced_at?->toIso8601String(),

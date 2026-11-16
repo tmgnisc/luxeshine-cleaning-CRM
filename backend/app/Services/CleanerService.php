@@ -8,8 +8,10 @@ use App\Models\Cleaner;
 use App\Models\User;
 use App\Notifications\AccountInviteNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Throwable;
 
 class CleanerService
 {
@@ -50,10 +52,25 @@ class CleanerService
         });
     }
 
+    /**
+     * Email the new staff member their welcome / set-password invite.
+     *
+     * Sent immediately (not queued) so it goes out as soon as the staff member
+     * is added, even without a running queue worker. A mail transport failure
+     * (e.g. no sendmail/MTA configured) is logged rather than aborting the
+     * cleaner's creation.
+     */
     public function sendInvite(User $user, string $roleLabel = 'cleaner'): void
     {
-        $token = Password::broker()->createToken($user);
-        $user->notify(new AccountInviteNotification($token, $roleLabel));
+        try {
+            $token = Password::broker()->createToken($user);
+            $user->notifyNow(new AccountInviteNotification($token, $roleLabel));
+        } catch (Throwable $e) {
+            Log::warning('Staff invite email could not be delivered.', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function seedDefaultWorkingHours(Cleaner $cleaner): void
