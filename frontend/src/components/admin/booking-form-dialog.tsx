@@ -25,6 +25,7 @@ import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { Address, Customer, Service } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -40,15 +41,19 @@ export function BookingFormDialog({
   open,
   onOpenChange,
   initialDate,
+  initialNotes,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialDate?: string;
+  /** Prefilled customer notes, e.g. the property a turnover clean is for. */
+  initialNotes?: string;
 }) {
   const qc = useQueryClient();
   const currency = useCurrency();
 
   const [customerId, setCustomerId] = useState<string>("");
+  const [customer, setCustomer] = useState<Customer | null>(null);
   const [serviceIds, setServiceIds] = useState<number[]>([]);
   const [addressId, setAddressId] = useState<string>("");
   const [date, setDate] = useState("");
@@ -58,11 +63,6 @@ export function BookingFormDialog({
   const [cleanerIds, setCleanerIds] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
 
-  const customers = useQuery({
-    queryKey: ["admin", "customers", "all"],
-    queryFn: () => apiGet<Customer[]>("admin/customers", { params: { per_page: 100 } }),
-    enabled: open,
-  });
   const services = useQuery({
     queryKey: ["admin", "services", "all"],
     queryFn: () => apiGet<Service[]>("admin/services", { params: { per_page: 100 } }),
@@ -97,8 +97,9 @@ export function BookingFormDialog({
   useEffect(() => {
     if (open) {
       setDate(initialDate ?? "");
+      if (initialNotes) setNotes(initialNotes);
     }
-  }, [open, initialDate]);
+  }, [open, initialDate, initialNotes]);
 
   const price = useMemo(() => {
     const d = Number(duration || 0);
@@ -137,6 +138,8 @@ export function BookingFormDialog({
     onSuccess: () => {
       toast.success("Booking created.");
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+      qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
+      qc.invalidateQueries({ queryKey: ["admin", "calendars"] });
       onOpenChange(false);
       reset();
     },
@@ -145,6 +148,7 @@ export function BookingFormDialog({
 
   const reset = () => {
     setCustomerId("");
+    setCustomer(null);
     setServiceIds([]);
     setAddressId("");
     setDate("");
@@ -171,14 +175,11 @@ export function BookingFormDialog({
 
         <div className="space-y-4">
           <Field label="Customer">
-            <Select value={customerId} onValueChange={(v) => { setCustomerId(v); setAddressId(""); }}>
-              <SelectTrigger><SelectValue placeholder="Select customer" /></SelectTrigger>
-              <SelectContent>
-                {customers.data?.map((c) => (
-                  <SelectItem key={c.id} value={String(c.id)}>{c.name} · {c.email}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CustomerPicker
+              open={open}
+              value={customer}
+              onChange={(c) => { setCustomer(c); setCustomerId(c ? String(c.id) : ""); setAddressId(""); }}
+            />
           </Field>
 
           <Field label={`Services${serviceIds.length ? ` (${serviceIds.length} selected)` : ""}`}>
@@ -188,7 +189,7 @@ export function BookingFormDialog({
                 return (
                   <label
                     key={s.id}
-                    className={cn("flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors", checked ? "bg-primary/5" : "hover:bg-muted/50")}
+                    className={cn("flex cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm sm:py-2 transition-colors", checked ? "bg-primary/5" : "hover:bg-muted/50")}
                   >
                     <Checkbox checked={checked} onCheckedChange={() => toggleService(s.id)} />
                     <span className="flex-1">{s.name}</span>
@@ -212,8 +213,8 @@ export function BookingFormDialog({
             </Field>
           ) : null}
 
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Date">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Field label="Date" className="col-span-2 sm:col-span-1">
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
             <Field label="Start">
@@ -246,7 +247,7 @@ export function BookingFormDialog({
                     <label
                       key={c.id}
                       className={cn(
-                        "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors",
+                        "flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm sm:py-2 transition-colors",
                         c.eligible ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
                         checked && "bg-primary/5",
                       )}
@@ -278,11 +279,91 @@ export function BookingFormDialog({
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className="space-y-1.5">
+    <div className={cn("space-y-1.5", className)}>
       <Label>{label}</Label>
       {children}
+    </div>
+  );
+}
+
+/** Type-to-search customer picker (server-side search by name, email or phone). */
+function CustomerPicker({
+  open,
+  value,
+  onChange,
+}: {
+  open: boolean;
+  value: Customer | null;
+  onChange: (customer: Customer | null) => void;
+}) {
+  const [term, setTerm] = useState("");
+  const [debounced, setDebounced] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(term.trim()), 250);
+    return () => clearTimeout(t);
+  }, [term]);
+
+  useEffect(() => {
+    if (!open) setTerm("");
+  }, [open]);
+
+  const results = useQuery({
+    queryKey: ["admin", "customers", "picker", debounced],
+    queryFn: () =>
+      apiGet<Customer[]>("admin/customers", {
+        params: { search: debounced || undefined, per_page: 25 },
+      }),
+    enabled: open && !value,
+  });
+
+  if (value) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border bg-primary/5 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{value.name}</p>
+          <p className="truncate text-xs text-muted-foreground">{value.email}{value.phone ? ` · ${value.phone}` : ""}</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => onChange(null)}>Change</Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={term}
+          onChange={(e) => setTerm(e.target.value)}
+          placeholder="Type a name, email or phone…"
+          className="pl-9"
+          autoComplete="off"
+        />
+      </div>
+      <div className="max-h-56 overflow-y-auto rounded-xl border p-1">
+        {results.isLoading ? (
+          <p className="px-2 py-2 text-sm text-muted-foreground">Searching…</p>
+        ) : (results.data ?? []).length === 0 ? (
+          <p className="px-2 py-2 text-sm text-muted-foreground">
+            {debounced ? `No customers match "${debounced}".` : "No customers yet."}
+          </p>
+        ) : (
+          results.data?.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => onChange(c)}
+              className="flex w-full flex-col items-start rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 sm:py-2"
+            >
+              <span className="text-sm font-medium">{c.name}</span>
+              <span className="text-xs text-muted-foreground">{c.email}{c.phone ? ` · ${c.phone}` : ""}</span>
+            </button>
+          ))
+        )}
+      </div>
     </div>
   );
 }

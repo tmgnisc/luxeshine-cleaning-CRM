@@ -41,6 +41,7 @@ export default function AdminSchedulePage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [createDate, setCreateDate] = useState<string | undefined>(undefined);
+  const [createNotes, setCreateNotes] = useState<string | undefined>(undefined);
   const [showCreate, setShowCreate] = useState(false);
   const [dragOver, setDragOver] = useState<string | null>(null);
 
@@ -80,7 +81,7 @@ export default function AdminSchedulePage() {
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not move this job."),
   });
 
-  const openCreate = (date?: string) => { setCreateDate(date); setShowCreate(true); };
+  const openCreate = (date?: string, notes?: string) => { setCreateDate(date); setCreateNotes(notes); setShowCreate(true); };
 
   const onDrop = (dateKey: string, e: React.DragEvent) => {
     e.preventDefault();
@@ -99,19 +100,19 @@ export default function AdminSchedulePage() {
         title="Schedule"
         subtitle={format(cursor, "MMMM yyyy")}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
               <button
                 type="button"
                 onClick={() => setView("multi")}
-                className={cn("rounded-md px-3 py-1 text-sm font-medium transition", view === "multi" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                className={cn("rounded-md px-4 py-2 text-sm font-medium transition sm:px-3 sm:py-1", view === "multi" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
               >
                 Multi
               </button>
               <button
                 type="button"
                 onClick={() => setView("single")}
-                className={cn("rounded-md px-3 py-1 text-sm font-medium transition", view === "single" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                className={cn("rounded-md px-4 py-2 text-sm font-medium transition sm:px-3 sm:py-1", view === "single" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
               >
                 Single
               </button>
@@ -119,16 +120,16 @@ export default function AdminSchedulePage() {
             <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, -1))}><ChevronLeft className="h-4 w-4" /></Button>
             <Button variant="outline" size="sm" onClick={() => setCursor(new Date())}>Today</Button>
             <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, 1))}><ChevronRight className="h-4 w-4" /></Button>
-            <Button size="sm" onClick={() => openCreate(undefined)}><CalendarPlus className="h-4 w-4" /> New booking</Button>
+            <Button className="w-full sm:w-auto" onClick={() => openCreate(undefined)}><CalendarPlus className="h-4 w-4" /> New booking</Button>
           </div>
         }
       />
 
       {view === "multi" ? (
-        <MultiCalendar cursor={cursor} />
+        <MultiCalendar cursor={cursor} jobsByDate={byDate} onDayClick={setSelected} onBook={openCreate} />
       ) : (
         <>
-      <p className="text-xs text-muted-foreground">Tip: drag a job to another day to reschedule it, click the <Plus className="inline h-3 w-3" /> on a day to add one, or click a job to open it.</p>
+      <p className="hidden text-xs text-muted-foreground sm:block">Tip: drag a job to another day to reschedule it, click the <Plus className="inline h-3 w-3" /> on a day to add one, or click a job to open it.</p>
 
       <Card className="overflow-hidden rounded-2xl">
         <div className="grid grid-cols-7 border-b bg-muted/40 text-center text-xs font-medium text-muted-foreground">
@@ -149,7 +150,7 @@ export default function AdminSchedulePage() {
                 onDragLeave={() => setDragOver((k) => (k === key ? null : k))}
                 onDrop={(e) => onDrop(key, e)}
                 className={cn(
-                  "group relative min-h-28 cursor-pointer border-b border-r p-1.5 text-left align-top transition-colors",
+                  "group relative min-h-16 cursor-pointer border-b border-r p-1 sm:min-h-28 sm:p-1.5 text-left align-top transition-colors",
                   !inMonth && "bg-muted/20 text-muted-foreground",
                   dragOver === key ? "bg-primary/10 ring-2 ring-inset ring-primary/40" : "hover:bg-muted/40",
                 )}
@@ -162,12 +163,24 @@ export default function AdminSchedulePage() {
                     type="button"
                     onClick={(e) => { e.stopPropagation(); openCreate(key); }}
                     title="Add a job on this day"
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-primary hover:text-primary-foreground group-hover:opacity-100"
+                    className="hidden h-5 w-5 items-center justify-center rounded-md text-muted-foreground opacity-0 sm:flex transition hover:bg-primary hover:text-primary-foreground group-hover:opacity-100"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div className="mt-1 space-y-1">
+                {/* Phones: compact dots, tap the day to see/add jobs */}
+                {items.length + dayEvents.length > 0 ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-0.5 sm:hidden">
+                    {dayEvents.slice(0, 1).map((ev) => (
+                      <span key={`m-ev-${ev.id}`} className={cn("h-1.5 w-1.5 rounded-full", ev.is_checkout ? "bg-rose-500" : "bg-violet-400")} />
+                    ))}
+                    {items.slice(0, 3).map((b) => (
+                      <span key={`m-${b.id}`} className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[b.status])} />
+                    ))}
+                    {items.length > 3 ? <span className="text-[9px] font-semibold text-muted-foreground">+{items.length - 3}</span> : null}
+                  </div>
+                ) : null}
+                <div className="mt-1 hidden space-y-1 sm:block">
                   {dayEvents.slice(0, 2).map((ev) => (
                     <div
                       key={`ev-${ev.id}`}
@@ -220,11 +233,14 @@ export default function AdminSchedulePage() {
         <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-rose-500" />Checkout (turnover)</span>
       </div>
 
+        </>
+      )}
+
       <Sheet open={selected !== null} onOpenChange={(o) => !o && setSelected(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader><SheetTitle>{selected ? formatDate(selected, "EEEE, d MMM yyyy") : ""}</SheetTitle></SheetHeader>
           <div className="space-y-2 py-4">
-            <Button className="w-full" size="sm" onClick={() => { if (selected) openCreate(selected); setSelected(null); }}>
+            <Button className="h-11 w-full" onClick={() => { if (selected) openCreate(selected); setSelected(null); }}>
               <CalendarPlus className="h-4 w-4" /> Add a job on this day
             </Button>
 
@@ -256,7 +272,7 @@ export default function AdminSchedulePage() {
                 <button
                   key={b.id}
                   onClick={() => { setDetailId(b.id); setSelected(null); }}
-                  className="w-full rounded-xl border px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/40"
+                  className="w-full rounded-xl border px-3 py-3 text-left text-sm transition-colors hover:bg-muted/40"
                 >
                   <div className="flex items-center justify-between">
                     <span className="font-medium">{formatTime(b.start_time)} · {b.service?.name}</span>
@@ -269,10 +285,8 @@ export default function AdminSchedulePage() {
           </div>
         </SheetContent>
       </Sheet>
-        </>
-      )}
 
-      <BookingFormDialog open={showCreate} onOpenChange={setShowCreate} initialDate={createDate} />
+      <BookingFormDialog open={showCreate} onOpenChange={setShowCreate} initialDate={createDate} initialNotes={createNotes} />
       <BookingDetailSheet bookingId={detailId} open={detailId !== null} onOpenChange={(o) => !o && setDetailId(null)} />
     </div>
   );
