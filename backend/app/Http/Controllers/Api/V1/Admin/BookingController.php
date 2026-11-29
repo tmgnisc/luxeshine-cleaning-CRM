@@ -73,7 +73,16 @@ class BookingController extends Controller
             $data['end_time'] = $this->endTime($start, $duration);
         }
 
+        $becomesWork = ($data['booking_type'] ?? null) === Booking::TYPE_WORK && $booking->booking_type === Booking::TYPE_QUOTE;
+
         if (array_key_exists('total_price', $data) && $data['total_price'] !== null) {
+            $data['price_overridden'] = true;
+        } elseif ($becomesWork) {
+            // Converting a quote visit into the actual job: price it from its services.
+            $data['total_price'] = $this->priceFromServices($booking, $duration);
+            $data['price_overridden'] = false;
+        } elseif (($data['booking_type'] ?? null) === Booking::TYPE_QUOTE) {
+            $data['total_price'] = 0;
             $data['price_overridden'] = true;
         } elseif (isset($data['duration_hours']) && ! $booking->price_overridden) {
             $data['total_price'] = round((float) $booking->price_per_hour * $duration, 2);
@@ -248,6 +257,7 @@ class BookingController extends Controller
     {
         return Booking::query()
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
+            ->when($request->filled('booking_type'), fn ($q) => $q->where('booking_type', $request->string('booking_type')))
             ->when($request->filled('service_id'), fn ($q) => $q->where('service_id', $request->integer('service_id')))
             ->when($request->filled('cleaner_id'), fn ($q) => $q->where('cleaner_id', $request->integer('cleaner_id')))
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->integer('customer_id')))
@@ -260,6 +270,25 @@ class BookingController extends Controller
                 $q->where(fn ($w) => $w->where('reference', 'like', $term)
                     ->orWhereHas('customer.user', fn ($u) => $u->where('name', 'like', $term)));
             });
+    }
+
+    /**
+     * Price a booking from its attached services' rates for the given duration.
+     */
+    private function priceFromServices(Booking $booking, float $duration): float
+    {
+        $services = $booking->services()->get();
+        $hours = (float) $services->sum(fn ($s) => (float) $s->pivot->duration_hours);
+        $lineTotal = (float) $services->sum(fn ($s) => (float) $s->pivot->line_total);
+
+        if ($hours <= 0) {
+            return round((float) $booking->price_per_hour * $duration, 2);
+        }
+        if (abs($hours - $duration) < 0.001) {
+            return round($lineTotal, 2);
+        }
+
+        return round(($lineTotal / $hours) * $duration, 2);
     }
 
     private function normalizeTime(string $time): string

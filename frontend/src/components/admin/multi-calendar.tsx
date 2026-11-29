@@ -1,5 +1,7 @@
 "use client";
 
+import type { BookingJobContext } from "@/components/admin/booking-form-dialog";
+import { NotesEditor, saveStayNotes } from "@/components/admin/notes-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -9,11 +11,20 @@ import { cn } from "@/lib/utils";
 import type { Booking, PropertyCalendar, PropertyReservation } from "@/lib/types";
 import { useQuery } from "@tanstack/react-query";
 import {
-  differenceInCalendarDays, eachDayOfInterval, endOfMonth, format, isSameDay, isSameMonth,
+  differenceInCalendarDays, eachDayOfInterval, format, isSameDay, isSameMonth,
   isWeekend, parseISO, startOfMonth,
 } from "date-fns";
-import { Briefcase, CalendarCheck, CalendarPlus, Home, MapPin, Moon, Plus } from "lucide-react";
+import { Briefcase, CalendarCheck, CalendarPlus, Home, Info, LogIn, LogOut, MapPin, Moon, Plus, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+
+/** Everything needed to open the booking form prefilled. */
+export interface BookingPrefill {
+  date?: string;
+  notes?: string;
+  customerId?: number | null;
+  context?: BookingJobContext | null;
+  jobNotes?: string | null;
+}
 
 type Selected = { property: PropertyCalendar; reservation: PropertyReservation } | null;
 
@@ -37,7 +48,7 @@ function useSizes() {
 }
 
 /** "Jo Wichman (airbnbOfficial) - by Airbnb" → "Jo Wichman". Full text stays in the detail sheet. */
-function shortLabel(r: PropertyReservation): string {
+export function shortLabel(r: { status: PropertyReservation["status"]; summary: string | null }): string {
   if (r.status === "blocked") return "Blocked";
   const raw = (r.summary ?? "").trim();
   const cleaned = raw.replace(/\s*\(.*$/, "").replace(/\s+-\s+by\s+.*$/i, "").trim();
@@ -49,8 +60,8 @@ function shortLabel(r: PropertyReservation): string {
  * middle of the checkout day, so back-to-back guests share the turnover day in a
  * single lane instead of stacking into extra rows. Remaining overlaps get lanes.
  */
-function layoutRow(events: PropertyReservation[], monthStart: Date, dayCount: number, dayW: number) {
-  const laneEnds: number[] = []; // last occupied half-day per lane
+function layoutRow(events: PropertyReservation[], rangeStart: Date, dayCount: number, dayW: number) {
+  const laneEnds: number[] = [];
   const bars: PositionedBar[] = [];
   const maxHalf = dayCount * 2;
 
@@ -60,9 +71,9 @@ function layoutRow(events: PropertyReservation[], monthStart: Date, dayCount: nu
 
   for (const ev of sorted) {
     const start = parseISO(ev.starts_on as string);
-    const rawStartHalf = differenceInCalendarDays(start, monthStart) * 2 + 1;
+    const rawStartHalf = differenceInCalendarDays(start, rangeStart) * 2 + 1;
     const rawEndHalf = ev.ends_on
-      ? differenceInCalendarDays(parseISO(ev.ends_on), monthStart) * 2 + 1
+      ? differenceInCalendarDays(parseISO(ev.ends_on), rangeStart) * 2 + 1
       : rawStartHalf + 2;
 
     const startHalf = Math.max(0, rawStartHalf);
@@ -90,13 +101,6 @@ function layoutRow(events: PropertyReservation[], monthStart: Date, dayCount: nu
   return { bars, lanes: Math.max(1, laneEnds.length) };
 }
 
-function barClasses(status: PropertyReservation["status"]): string {
-  if (status === "blocked") {
-    return "bg-slate-100 text-slate-500 border border-dashed border-slate-300";
-  }
-  return "bg-teal-600 text-white shadow-sm hover:bg-teal-700";
-}
-
 const STATUS_PILL: Record<Booking["status"], string> = {
   pending: "bg-amber-100 text-amber-900 border-amber-300",
   confirmed: "bg-green-100 text-green-900 border-green-300",
@@ -106,66 +110,133 @@ const STATUS_PILL: Record<Booking["status"], string> = {
 };
 
 export function MultiCalendar({
+  rangeStart,
+  rangeEnd,
   cursor,
   jobsByDate,
   onDayClick,
   onBook,
+  onVisibleMonthChange,
 }: {
+  /** First and last day rendered — the timeline scrolls continuously across every month in between. */
+  rangeStart: Date;
+  rangeEnd: Date;
+  /** Month to bring into view (today if it's the current month). */
   cursor: Date;
   /** LuxeShine bookings keyed by yyyy-MM-dd. */
   jobsByDate: Map<string, Booking[]>;
   /** Open the day panel (jobs + reservations for that day). */
   onDayClick: (date: string) => void;
-  /** Start a new booking on a day, optionally with prefilled notes. */
-  onBook: (date: string, notes?: string) => void;
+  /** Open the booking form, prefilled. */
+  onBook: (prefill: BookingPrefill) => void;
+  /** Reports the month currently scrolled into view. */
+  onVisibleMonthChange?: (month: Date) => void;
 }) {
   const [selected, setSelected] = useState<Selected>(null);
   const { dayW, nameW, laneH } = useSizes();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [visibleMonth, setVisibleMonth] = useState<Date>(cursor);
 
-  const monthStart = startOfMonth(cursor);
-  const monthEnd = endOfMonth(cursor);
-  const monthKey = format(monthStart, "yyyy-MM-dd");
+  const fromKey = format(rangeStart, "yyyy-MM-dd");
+  const toKey = format(rangeEnd, "yyyy-MM-dd");
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const days = useMemo(() => eachDayOfInterval({ start: monthStart, end: monthEnd }), [monthKey]);
+  const days = useMemo(() => eachDayOfInterval({ start: rangeStart, end: rangeEnd }), [fromKey, toKey]);
   const today = new Date();
   const trackW = days.length * dayW;
 
+  // Month segments for the header band.
+  const months = useMemo(() => {
+    const segs: { key: string; date: Date; count: number }[] = [];
+    for (const d of days) {
+      const key = format(d, "yyyy-MM");
+      const last = segs[segs.length - 1];
+      if (last && last.key === key) last.count += 1;
+      else segs.push({ key, date: startOfMonth(d), count: 1 });
+    }
+    return segs;
+  }, [days]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ["admin", "calendars", monthKey, format(monthEnd, "yyyy-MM-dd")],
-    queryFn: () => apiGet<PropertyCalendar[]>("admin/schedule/calendars", {
-      params: { from: monthKey, to: format(monthEnd, "yyyy-MM-dd") },
-    }),
+    queryKey: ["admin", "calendars", fromKey, toKey],
+    queryFn: () => apiGet<PropertyCalendar[]>("admin/schedule/calendars", { params: { from: fromKey, to: toKey } }),
   });
   const properties = data ?? [];
 
-  // Bring today (or the 1st) into view whenever the month changes.
+  // Bring the cursor month (or today) into view when it changes.
+  const cursorKey = format(cursor, "yyyy-MM");
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const idx = isSameMonth(today, cursor) ? today.getDate() - 1 : 0;
-    el.scrollLeft = Math.max(0, idx * dayW - dayW * 2);
+    const target = isSameMonth(today, cursor) ? today : startOfMonth(cursor);
+    const idx = differenceInCalendarDays(target, rangeStart);
+    el.scrollTo({ left: Math.max(0, idx * dayW - dayW * 2), behavior: "smooth" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [monthKey, dayW]);
+  }, [cursorKey, fromKey, dayW]);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const idx = Math.min(days.length - 1, Math.max(0, Math.floor((el.scrollLeft + dayW * 3) / dayW)));
+    const m = startOfMonth(days[idx]);
+    if (!isSameMonth(m, visibleMonth)) {
+      setVisibleMonth(m);
+      onVisibleMonthChange?.(m);
+    }
+  };
 
   const stickyCol = "sticky left-0 border-r bg-card shadow-[4px_0_6px_-4px_rgba(15,23,42,0.18)]";
 
   const dayBg = (d: Date) => cn(
     isWeekend(d) && "bg-muted/40",
     isSameDay(d, today) && "bg-primary/10",
+    d.getDate() === 1 && "border-l-2 border-l-border",
   );
+
+  const bookForStay = (property: PropertyCalendar, reservation: PropertyReservation) => {
+    onBook({
+      date: (reservation.ends_on ?? reservation.starts_on) as string,
+      notes: `Turnover clean at ${property.name}${property.location ? ` — ${property.location}` : ""} after checkout (${shortLabel(reservation)}).`,
+      customerId: property.customer_id,
+      jobNotes: reservation.notes ?? null,
+      context: {
+        property: property.name,
+        location: reservation.location || property.location,
+        guest: shortLabel(reservation),
+        checkIn: reservation.starts_on,
+        checkOut: reservation.ends_on,
+      },
+    });
+  };
 
   return (
     <>
-      <div ref={scrollRef} className="overflow-x-auto overscroll-x-contain rounded-2xl border bg-card [-webkit-overflow-scrolling:touch]">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="overflow-x-auto overscroll-x-contain rounded-2xl border bg-card [-webkit-overflow-scrolling:touch]"
+      >
         <div style={{ width: nameW + trackW }}>
-          {/* Header */}
+          {/* Month band */}
+          <div className="flex border-b bg-muted/30">
+            <div className={cn(stickyCol, "z-30 bg-muted/30")} style={{ width: nameW, minWidth: nameW }}>
+              <div className="h-full bg-card px-3 py-1.5 text-xs font-semibold text-primary">{format(visibleMonth, "MMMM yyyy")}</div>
+            </div>
+            {months.map((m) => (
+              <div key={m.key} className="border-l border-border/60 py-1.5" style={{ width: m.count * dayW, minWidth: m.count * dayW }}>
+                <span className="sticky px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground" style={{ left: nameW + 4 }}>
+                  {format(m.date, "MMMM yyyy")}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Day header */}
           <div className="flex border-b">
             <div
               className={cn(stickyCol, "z-30 flex items-end px-3 pb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground")}
               style={{ width: nameW, minWidth: nameW }}
             >
-              {format(cursor, "MMM yyyy")}
+              Property
             </div>
             {days.map((d) => {
               const isToday = isSameDay(d, today);
@@ -204,8 +275,8 @@ export function MultiCalendar({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => (jobs.length ? onDayClick(key) : onBook(key))}
-                  title={jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} on ${formatDate(key, "d MMM")}` : `Add a job on ${formatDate(key, "d MMM")}`}
+                  onClick={() => (jobs.length ? onDayClick(key) : onBook({ date: key }))}
+                  title={jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} on ${formatDate(key, "d MMM")}` : `Create a booking on ${formatDate(key, "d MMM")}`}
                   className={cn("group flex h-11 items-center justify-center border-r border-border/40 transition-colors hover:bg-primary/10", dayBg(d))}
                   style={{ width: dayW, minWidth: dayW }}
                 >
@@ -231,7 +302,7 @@ export function MultiCalendar({
             </div>
           ) : (
             properties.map((property) => {
-              const { bars, lanes } = layoutRow(property.events, monthStart, days.length, dayW);
+              const { bars, lanes } = layoutRow(property.events, rangeStart, days.length, dayW);
               const rowH = Math.max(lanes * laneH + 12, 48);
               const bookNote = `Clean at ${property.name}${property.location ? ` — ${property.location}` : ""}`;
               return (
@@ -252,7 +323,6 @@ export function MultiCalendar({
                   </div>
 
                   <div className="relative" style={{ width: trackW, height: rowH }}>
-                    {/* Clickable day cells → book a clean at this property on that day */}
                     <div className="absolute inset-0 flex">
                       {days.map((d) => {
                         const key = format(d, "yyyy-MM-dd");
@@ -260,8 +330,13 @@ export function MultiCalendar({
                           <button
                             key={key}
                             type="button"
-                            onClick={() => onBook(key, bookNote)}
-                            title={`Book a clean at ${property.name} on ${formatDate(key, "d MMM")}`}
+                            onClick={() => onBook({
+                              date: key,
+                              notes: bookNote,
+                              customerId: property.customer_id,
+                              context: { property: property.name, location: property.location },
+                            })}
+                            title={`Create a booking at ${property.name} on ${formatDate(key, "d MMM")}`}
                             className={cn("group h-full border-r border-border/40 transition-colors hover:bg-primary/10", dayBg(d))}
                             style={{ width: dayW, minWidth: dayW }}
                           >
@@ -271,28 +346,35 @@ export function MultiCalendar({
                       })}
                     </div>
 
-                    {bars.map((bar) => (
-                      <button
-                        key={bar.id}
-                        type="button"
-                        onClick={() => setSelected({ property, reservation: bar })}
-                        title={`${property.name} — ${bar.summary ?? "Reserved"}`}
-                        className={cn(
-                          "absolute z-[1] flex items-center overflow-hidden px-2 text-left text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                          barClasses(bar.status),
-                          bar.continuesLeft ? "rounded-l-none" : "rounded-l-md",
-                          bar.continuesRight ? "rounded-r-none" : "rounded-r-md",
-                        )}
-                        style={{
-                          left: bar.left,
-                          width: bar.width,
-                          top: bar.lane * laneH + 6,
-                          height: laneH - 6,
-                        }}
-                      >
-                        {bar.width > 34 ? <span className="truncate">{shortLabel(bar)}</span> : null}
-                      </button>
-                    ))}
+                    {bars.map((bar) => {
+                      const blocked = bar.status === "blocked";
+                      return (
+                        <button
+                          key={bar.id}
+                          type="button"
+                          onClick={() => setSelected({ property, reservation: bar })}
+                          title={`${property.name} — ${bar.summary ?? "Reserved"}\nCheck-in: ${bar.starts_on ? formatDate(bar.starts_on, "EEE d MMM") : "—"}\nCheckout: ${bar.ends_on ? formatDate(bar.ends_on, "EEE d MMM") : "—"}`}
+                          className={cn(
+                            "absolute z-[1] flex items-center gap-1 overflow-hidden text-left text-[11px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                            blocked
+                              ? "border border-dashed border-slate-300 bg-slate-100 px-2 text-slate-500"
+                              : "bg-teal-600 text-white shadow-sm hover:bg-teal-700",
+                            bar.continuesLeft ? "rounded-l-none" : "rounded-l-md",
+                            bar.continuesRight ? "rounded-r-none" : "rounded-r-md",
+                          )}
+                          style={{ left: bar.left, width: bar.width, top: bar.lane * laneH + 6, height: laneH - 6 }}
+                        >
+                          {!blocked && !bar.continuesLeft ? (
+                            <span className="flex h-full shrink-0 items-center bg-emerald-400 px-0.5" aria-label="Check-in"><LogIn className="h-3 w-3 text-emerald-950" /></span>
+                          ) : null}
+                            {bar.notes ? <span className="ml-0.5 shrink-0" title={bar.notes}>📝</span> : null}
+                          {bar.width > 60 ? <span className={cn("min-w-0 flex-1 truncate", !blocked && "px-0.5")}>{shortLabel(bar)}</span> : <span className="flex-1" />}
+                          {!blocked && !bar.continuesRight ? (
+                            <span className="flex h-full shrink-0 items-center bg-rose-400 px-0.5" aria-label="Checkout"><LogOut className="h-3 w-3 text-rose-950" /></span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -302,10 +384,15 @@ export function MultiCalendar({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded bg-teal-600" />Guest stay (check-in → checkout)</span>
+        <span className="flex items-center gap-1.5">
+          <span className="flex h-3.5 overflow-hidden rounded">
+            <span className="w-2 bg-emerald-400" /><span className="w-5 bg-teal-600" /><span className="w-2 bg-rose-400" />
+          </span>
+          Guest stay: <LogIn className="h-3 w-3 text-emerald-600" /> check-in → <LogOut className="h-3 w-3 text-rose-600" /> checkout
+        </span>
         <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded border border-dashed border-slate-300 bg-slate-100" />Blocked</span>
         <span className="flex items-center gap-1.5"><span className="flex h-4 w-4 items-center justify-center rounded-full border border-green-300 bg-green-100 text-[9px] font-bold text-green-900">2</span>Our jobs that day</span>
-        <span className="w-full sm:w-auto">Tap an empty day to book a clean · tap a stay to book its turnover.</span>
+        <span className="w-full sm:w-auto">Scroll sideways to move between months · tap a stay to create a booking for it.</span>
       </div>
 
       {/* Reservation detail */}
@@ -326,16 +413,21 @@ export function MultiCalendar({
                 ) : (
                   <p className="mt-1 text-xs text-muted-foreground">No location set — add one in Integrations.</p>
                 )}
+                {selected.property.customer_name ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-muted-foreground"><UserRound className="h-4 w-4" />Billed to {selected.property.customer_name}</p>
+                ) : null}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Check-in</p>
-                  <p className="mt-1 font-medium">{selected.reservation.starts_on ? formatDate(selected.reservation.starts_on, "EEE, d MMM yyyy") : "—"}</p>
+                <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3">
+                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-emerald-700"><LogIn className="h-4 w-4" />Check-in</p>
+                  <p className="mt-1 text-base font-semibold">{selected.reservation.starts_on ? formatDate(selected.reservation.starts_on, "EEE d MMM") : "—"}</p>
+                  {selected.reservation.starts_on ? <p className="text-xs text-muted-foreground">{formatDate(selected.reservation.starts_on, "yyyy")}</p> : null}
                 </div>
-                <div className="rounded-xl border p-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Check-out</p>
-                  <p className="mt-1 font-medium">{selected.reservation.ends_on ? formatDate(selected.reservation.ends_on, "EEE, d MMM yyyy") : "—"}</p>
+                <div className="rounded-xl border-2 border-rose-300 bg-rose-50 p-3">
+                  <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-rose-700"><LogOut className="h-4 w-4" />Checkout</p>
+                  <p className="mt-1 text-base font-semibold">{selected.reservation.ends_on ? formatDate(selected.reservation.ends_on, "EEE d MMM") : "—"}</p>
+                  {selected.reservation.ends_on ? <p className="text-xs text-muted-foreground">Turnover clean day</p> : null}
                 </div>
               </div>
 
@@ -353,21 +445,32 @@ export function MultiCalendar({
                 <p className="break-words rounded-xl bg-muted/40 p-3 text-xs text-muted-foreground">{selected.reservation.summary}</p>
               ) : null}
 
+              <NotesEditor
+                label="Notes for this job"
+                value={selected.reservation.notes}
+                placeholder="e.g. Extra linen, guest late checkout, key in lockbox…"
+                save={async (notes) => {
+                  await saveStayNotes(selected.reservation.id)(notes);
+                  setSelected((s) => (s ? { ...s, reservation: { ...s.reservation, notes } } : s));
+                }}
+                invalidate={[["admin", "calendars"], ["admin", "schedule"]]}
+              />
+
               <div className="space-y-2 pt-2">
-                {selected.reservation.ends_on ? (
-                  <Button
-                    className="h-11 w-full"
-                    onClick={() => {
-                      const { property, reservation } = selected;
-                      setSelected(null);
-                      onBook(
-                        reservation.ends_on as string,
-                        `Turnover clean at ${property.name}${property.location ? ` — ${property.location}` : ""} after checkout (${shortLabel(reservation)}).`,
-                      );
-                    }}
-                  >
-                    <CalendarPlus className="h-4 w-4" /> Book turnover clean · {formatDate(selected.reservation.ends_on, "d MMM")}
-                  </Button>
+                <Button
+                  className="h-12 w-full text-base"
+                  onClick={() => { const s = selected; setSelected(null); bookForStay(s.property, s.reservation); }}
+                >
+                  <CalendarPlus className="h-5 w-5" /> Create booking for this job
+                </Button>
+                <p className="text-center text-xs text-muted-foreground">
+                  Opens a booking on the checkout day{selected.reservation.ends_on ? ` (${formatDate(selected.reservation.ends_on, "d MMM")})` : ""} where you can assign your staff.
+                </p>
+                {!selected.property.customer_id ? (
+                  <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    Tip: link a customer to this listing in Integrations and it will be filled in automatically.
+                  </p>
                 ) : null}
                 {selected.reservation.ends_on ? (
                   <Button

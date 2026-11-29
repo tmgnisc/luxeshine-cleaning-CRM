@@ -34,6 +34,9 @@ class UpdateSettingsRequest extends FormRequest
             'business_close_time' => ['sometimes', 'required', 'date_format:H:i', 'after:business_open_time'],
             'service_areas' => ['sometimes', 'array'],
             'service_areas.*' => ['string', 'max:120'],
+            'gst_number' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'invoice_due_days' => ['sometimes', 'required', 'integer', 'min:0', 'max:120'],
+            'invoice_payment_details' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
 
@@ -61,6 +64,9 @@ class UpdateSettingsRequest extends FormRequest
             'business_open_time' => 'string',
             'business_close_time' => 'string',
             'service_areas' => 'json',
+            'gst_number' => 'string',
+            'invoice_due_days' => 'int',
+            'invoice_payment_details' => 'string',
         ];
     }
 }

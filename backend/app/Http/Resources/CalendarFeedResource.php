@@ -21,6 +21,8 @@ class CalendarFeedResource extends JsonResource
             'name' => $this->name,
             'source' => $this->source,
             'location' => $this->location,
+            'customer_id' => $this->customer_id,
+            'customer_name' => $this->customer?->user?->name,
             'url' => $this->url,
             'is_active' => $this->is_active,
             'last_synced_at' => $this->last_synced_at?->toIso8601String(),

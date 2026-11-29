@@ -58,6 +58,16 @@ export default function AdminSettingsPage() {
         <Field label="Office address"><Input value={str("office_address")} onChange={(e) => set("office_address", e.target.value)} /></Field>
       </Section>
 
+      <Section title="Invoicing">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="GST number (shown on invoices)"><Input value={str("gst_number")} onChange={(e) => set("gst_number", e.target.value)} placeholder="e.g. 123-456-789" /></Field>
+          <Field label="Default payment terms (days)"><Input type="number" min={0} value={form.invoice_due_days === undefined ? 7 : num("invoice_due_days")} onChange={(e) => set("invoice_due_days", Number(e.target.value))} /></Field>
+        </div>
+        <Field label="How to pay (bank account / instructions printed on each invoice)">
+          <Textarea rows={3} value={str("invoice_payment_details")} onChange={(e) => set("invoice_payment_details", e.target.value)} placeholder={"Bank: ANZ\nAccount: 01-2345-6789012-00\nName: LuxeShine Professional Ltd"} />
+        </Field>
+      </Section>
+
       <Section title="Operations">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Currency"><Input value={str("currency")} onChange={(e) => set("currency", e.target.value.toUpperCase())} maxLength={3} /></Field>

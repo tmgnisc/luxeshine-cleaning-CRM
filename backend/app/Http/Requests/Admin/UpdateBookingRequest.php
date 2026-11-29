@@ -18,6 +18,7 @@ class UpdateBookingRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'booking_type' => ['sometimes', Rule::in(['work', 'quote'])],
             'service_id' => ['sometimes', 'integer', Rule::exists('services', 'id')],
             'address_id' => ['nullable', 'integer', Rule::exists('addresses', 'id')],
             'scheduled_date' => ['sometimes', 'date'],

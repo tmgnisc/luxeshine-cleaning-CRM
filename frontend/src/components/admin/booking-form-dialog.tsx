@@ -12,20 +12,15 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { Address, Customer, Service } from "@/lib/types";
+import type { Address, BookingType, Customer, Service } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { CustomerPicker } from "@/components/admin/customer-picker";
+import { formatDate } from "@/lib/format";
+import { CalendarCheck2, ClipboardCheck, Home, LogIn, LogOut, MapPin, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -37,17 +32,36 @@ interface EligibleCleaner {
   reasons: string[];
 }
 
+/** Airbnb / iCal stay a booking is being created for (shown as a banner). */
+export interface BookingJobContext {
+  property: string;
+  location?: string | null;
+  guest?: string | null;
+  checkIn?: string | null;
+  checkOut?: string | null;
+}
+
 export function BookingFormDialog({
   open,
   onOpenChange,
   initialDate,
   initialNotes,
+  initialCustomerId,
+  jobContext,
+  initialJobNotes,
+  initialType,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialDate?: string;
   /** Prefilled customer notes, e.g. the property a turnover clean is for. */
   initialNotes?: string;
+  /** Preselect a customer (e.g. the owner linked to an Airbnb listing). */
+  initialCustomerId?: number | null;
+  jobContext?: BookingJobContext | null;
+  /** Internal job notes to prefill (e.g. notes saved on an Airbnb stay). */
+  initialJobNotes?: string | null;
+  initialType?: BookingType;
 }) {
   const qc = useQueryClient();
   const currency = useCurrency();
@@ -62,6 +76,9 @@ export function BookingFormDialog({
   const [durationTouched, setDurationTouched] = useState(false);
   const [cleanerIds, setCleanerIds] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
+  const [jobNotes, setJobNotes] = useState("");
+  const [bookingType, setBookingType] = useState<BookingType>("work");
+  const isQuote = bookingType === "quote";
 
   const services = useQuery({
     queryKey: ["admin", "services", "all"],
@@ -89,17 +106,48 @@ export function BookingFormDialog({
   );
   const blendedRate = sumDefaultHours > 0 ? sumLineTotals / sumDefaultHours : 0;
 
-  // Keep hours in sync with the selected services until the admin edits it.
+  // Keep hours in sync with the selected services until the admin edits it (quote visits default to 1h).
   useEffect(() => {
-    if (!durationTouched && sumDefaultHours > 0) setDuration(String(sumDefaultHours));
-  }, [sumDefaultHours, durationTouched]);
+    if (durationTouched) return;
+    if (isQuote) setDuration("1");
+    else if (sumDefaultHours > 0) setDuration(String(sumDefaultHours));
+  }, [sumDefaultHours, durationTouched, isQuote]);
 
   useEffect(() => {
     if (open) {
       setDate(initialDate ?? "");
       if (initialNotes) setNotes(initialNotes);
+      if (initialJobNotes) setJobNotes(initialJobNotes);
+      setBookingType(initialType ?? "work");
     }
-  }, [open, initialDate, initialNotes]);
+  }, [open, initialDate, initialNotes, initialJobNotes, initialType]);
+
+  // Start fresh each time the dialog closes so a previous job's prefill never leaks into the next one.
+  useEffect(() => {
+    if (!open) reset();
+  }, [open]);
+
+  // Preselect the linked customer when opened from a property calendar.
+  const linkedCustomer = useQuery({
+    queryKey: ["admin", "customer", initialCustomerId],
+    queryFn: () => apiGet<Customer>(`admin/customers/${initialCustomerId}`),
+    enabled: open && !!initialCustomerId,
+  });
+  useEffect(() => {
+    if (open && linkedCustomer.data && !customer) {
+      setCustomer(linkedCustomer.data);
+      setCustomerId(String(linkedCustomer.data.id));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, linkedCustomer.data]);
+
+  // Default to the customer's primary address once their addresses load.
+  useEffect(() => {
+    if (!addressId && addresses.data?.length) {
+      const def = addresses.data.find((a) => a.is_default) ?? addresses.data[0];
+      setAddressId(String(def.id));
+    }
+  }, [addresses.data, addressId]);
 
   const price = useMemo(() => {
     const d = Number(duration || 0);
@@ -134,9 +182,11 @@ export function BookingFormDialog({
         start_time: startTime,
         duration_hours: Number(duration),
         customer_notes: notes || null,
+        internal_notes: jobNotes || null,
+        booking_type: bookingType,
       }),
     onSuccess: () => {
-      toast.success("Booking created.");
+      toast.success(isQuote ? "Quote visit booked." : "Booking created.");
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
       qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
       qc.invalidateQueries({ queryKey: ["admin", "calendars"] });
@@ -156,6 +206,8 @@ export function BookingFormDialog({
     setDurationTouched(false);
     setCleanerIds([]);
     setNotes("");
+    setJobNotes("");
+    setBookingType("work");
   };
 
   const toggleService = (id: number) =>
@@ -169,20 +221,70 @@ export function BookingFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New booking</DialogTitle>
-          <DialogDescription>Create a booking on behalf of a customer.</DialogDescription>
+          <DialogTitle>{jobContext ? "Create booking for this job" : isQuote ? "Book a quote visit" : "New booking"}</DialogTitle>
+          <DialogDescription>
+            {jobContext
+              ? "Turn this stay into a cleaning job and assign it to your staff."
+              : isQuote
+                ? "Send the team to the customer's site to look and estimate a quotation."
+                : "Create a booking on behalf of a customer."}
+          </DialogDescription>
         </DialogHeader>
+
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Booking type">
+          {([
+            { value: "work", title: "Work", desc: "Cleaning job to carry out", Icon: Sparkles },
+            { value: "quote", title: "Quote visit", desc: "Site visit to estimate a quote", Icon: ClipboardCheck },
+          ] as const).map(({ value, title, desc, Icon }) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={bookingType === value}
+              onClick={() => { setBookingType(value); setDurationTouched(false); }}
+              className={cn(
+                "flex items-start gap-2 rounded-xl border p-3 text-left transition-colors",
+                bookingType === value ? (value === "quote" ? "border-violet-500 bg-violet-50" : "border-primary bg-primary/5") : "hover:bg-muted/50",
+              )}
+            >
+              <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", value === "quote" ? "text-violet-600" : "text-primary")} />
+              <span>
+                <span className="block text-sm font-semibold">{title}</span>
+                <span className="block text-xs text-muted-foreground">{desc}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {jobContext ? (
+          <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-sm">
+            <p className="flex items-center gap-1.5 font-semibold"><Home className="h-4 w-4 text-teal-700" />{jobContext.property}</p>
+            {jobContext.location ? <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><MapPin className="h-3.5 w-3.5" />{jobContext.location}</p> : null}
+            {jobContext.guest ? <p className="text-xs text-muted-foreground">Guest: {jobContext.guest}</p> : null}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg bg-white px-2.5 py-1.5">
+                <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-emerald-700"><LogIn className="h-3 w-3" />Check-in</p>
+                <p className="font-medium">{jobContext.checkIn ? formatDate(jobContext.checkIn, "EEE d MMM") : "—"}</p>
+              </div>
+              <div className="rounded-lg bg-white px-2.5 py-1.5">
+                <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-rose-700"><LogOut className="h-3 w-3" />Checkout</p>
+                <p className="font-medium">{jobContext.checkOut ? formatDate(jobContext.checkOut, "EEE d MMM") : "—"}</p>
+              </div>
+            </div>
+            <p className="flex items-center gap-1 text-xs text-teal-800"><CalendarCheck2 className="h-3.5 w-3.5" />Clean date is set to the checkout day — change it below if needed.</p>
+          </div>
+        ) : null}
 
         <div className="space-y-4">
           <Field label="Customer">
             <CustomerPicker
-              open={open}
+              enabled={open}
               value={customer}
               onChange={(c) => { setCustomer(c); setCustomerId(c ? String(c.id) : ""); setAddressId(""); }}
             />
           </Field>
 
-          <Field label={`Services${serviceIds.length ? ` (${serviceIds.length} selected)` : ""}`}>
+          <Field label={`${isQuote ? "Services to quote for" : "Services"}${serviceIds.length ? ` (${serviceIds.length} selected)` : ""}`}>
             <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border p-1">
               {services.data?.map((s) => {
                 const checked = serviceIds.includes(s.id);
@@ -202,14 +304,42 @@ export function BookingFormDialog({
 
           {customerId ? (
             <Field label="Address">
-              <Select value={addressId} onValueChange={setAddressId}>
-                <SelectTrigger><SelectValue placeholder="Select address" /></SelectTrigger>
-                <SelectContent>
-                  {addresses.data?.map((a) => (
-                    <SelectItem key={a.id} value={String(a.id)}>{a.label} — {a.area}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {addresses.isLoading ? (
+                <p className="px-1 text-sm text-muted-foreground">Loading addresses…</p>
+              ) : !addresses.data?.length ? (
+                <p className="rounded-xl border border-dashed px-3 py-2 text-sm text-muted-foreground">This customer has no saved address — add one from Customers → Edit.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {addresses.data.map((a) => {
+                    const checked = addressId === String(a.id);
+                    return (
+                      <label
+                        key={a.id}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 text-sm transition-colors",
+                          checked ? "border-primary bg-primary/5" : "hover:bg-muted/50",
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="booking-address"
+                          className="mt-1 h-4 w-4 accent-primary"
+                          checked={checked}
+                          onChange={() => setAddressId(String(a.id))}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 font-medium">
+                            <MapPin className="h-3.5 w-3.5 text-muted-foreground" />{a.label}
+                            {a.is_default ? <span className="rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">Default</span> : null}
+                          </span>
+                          <span className="block text-muted-foreground">{fullAddress(a)}</span>
+                          {a.access_instructions ? <span className="mt-0.5 block text-xs text-amber-700">Access: {a.access_instructions}</span> : null}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </Field>
           ) : null}
 
@@ -230,11 +360,15 @@ export function BookingFormDialog({
               {selectedServices.length > 1 ? (
                 <span className="text-muted-foreground">{selectedServices.length} services · {sumDefaultHours}h suggested · </span>
               ) : null}
-              Estimated total: <span className="font-semibold">{currency(price)}</span>
+              {isQuote ? (
+                <>Quote visit: <span className="font-semibold">free</span> <span className="text-muted-foreground">· job would be about {currency(sumLineTotals)} at standard rates</span></>
+              ) : (
+                <>Estimated total: <span className="font-semibold">{currency(price)}</span></>
+              )}
             </div>
           ) : null}
 
-          <Field label={`Cleaners${cleanerIds.length ? ` (${cleanerIds.length} assigned)` : ""}`}>
+          <Field label={`${isQuote ? "Who will visit" : "Cleaners"}${cleanerIds.length ? ` (${cleanerIds.length} assigned)` : ""}`}>
             {serviceIds.length === 0 || !date ? (
               <p className="rounded-xl border border-dashed px-3 py-2 text-sm text-muted-foreground">Pick service(s) and a date to see available cleaners.</p>
             ) : eligible.isLoading ? (
@@ -266,12 +400,16 @@ export function BookingFormDialog({
           <Field label="Customer notes">
             <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Access, pets, parking…" />
           </Field>
+
+          <Field label="Job notes (internal — staff only)">
+            <Textarea value={jobNotes} onChange={(e) => setJobNotes(e.target.value)} placeholder={isQuote ? "What to look at, measurements to take…" : "Instructions for the team, supplies to bring…"} />
+          </Field>
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button disabled={!canSubmit || create.isPending} onClick={() => create.mutate()}>
-            {create.isPending ? "Creating…" : "Create booking"}
+            {create.isPending ? "Creating…" : isQuote ? "Book quote visit" : "Create booking"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -279,91 +417,15 @@ export function BookingFormDialog({
   );
 }
 
+function fullAddress(a: Address): string {
+  return [a.line1, a.line2, a.area, a.city].filter((part) => part && part.trim()).join(", ");
+}
+
 function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={cn("space-y-1.5", className)}>
       <Label>{label}</Label>
       {children}
-    </div>
-  );
-}
-
-/** Type-to-search customer picker (server-side search by name, email or phone). */
-function CustomerPicker({
-  open,
-  value,
-  onChange,
-}: {
-  open: boolean;
-  value: Customer | null;
-  onChange: (customer: Customer | null) => void;
-}) {
-  const [term, setTerm] = useState("");
-  const [debounced, setDebounced] = useState("");
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(term.trim()), 250);
-    return () => clearTimeout(t);
-  }, [term]);
-
-  useEffect(() => {
-    if (!open) setTerm("");
-  }, [open]);
-
-  const results = useQuery({
-    queryKey: ["admin", "customers", "picker", debounced],
-    queryFn: () =>
-      apiGet<Customer[]>("admin/customers", {
-        params: { search: debounced || undefined, per_page: 25 },
-      }),
-    enabled: open && !value,
-  });
-
-  if (value) {
-    return (
-      <div className="flex items-center gap-3 rounded-xl border bg-primary/5 px-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{value.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{value.email}{value.phone ? ` · ${value.phone}` : ""}</p>
-        </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => onChange(null)}>Change</Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-1.5">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={term}
-          onChange={(e) => setTerm(e.target.value)}
-          placeholder="Type a name, email or phone…"
-          className="pl-9"
-          autoComplete="off"
-        />
-      </div>
-      <div className="max-h-56 overflow-y-auto rounded-xl border p-1">
-        {results.isLoading ? (
-          <p className="px-2 py-2 text-sm text-muted-foreground">Searching…</p>
-        ) : (results.data ?? []).length === 0 ? (
-          <p className="px-2 py-2 text-sm text-muted-foreground">
-            {debounced ? `No customers match "${debounced}".` : "No customers yet."}
-          </p>
-        ) : (
-          results.data?.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => onChange(c)}
-              className="flex w-full flex-col items-start rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-muted/60 sm:py-2"
-            >
-              <span className="text-sm font-medium">{c.name}</span>
-              <span className="text-xs text-muted-foreground">{c.email}{c.phone ? ` · ${c.phone}` : ""}</span>
-            </button>
-          ))
-        )}
-      </div>
     </div>
   );
 }

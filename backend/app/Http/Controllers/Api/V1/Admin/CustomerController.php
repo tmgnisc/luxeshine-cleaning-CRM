@@ -40,7 +40,13 @@ class CustomerController extends Controller
             ->withSum(['bookings as lifetime_spend' => fn ($q) => $q->where('status', BookingStatus::Completed->value)], 'total_price')
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%'.$request->string('search').'%';
-                $q->whereHas('user', fn ($u) => $u->where('name', 'like', $term)->orWhere('email', 'like', $term)->orWhere('phone', 'like', $term));
+                $q->where(fn ($w) => $w
+                    ->whereHas('user', fn ($u) => $u->where('name', 'like', $term)->orWhere('email', 'like', $term)->orWhere('phone', 'like', $term))
+                    ->orWhere('nzbn', 'like', $term)
+                    ->orWhere('contact_person', 'like', $term)
+                    ->orWhere('contact_id', 'like', $term)
+                    ->orWhere('additional_emails', 'like', $term)
+                    ->orWhere('additional_phones', 'like', $term));
             });
 
         $sortMap = [
@@ -54,8 +60,15 @@ class CustomerController extends Controller
         ];
         $sort = (string) $request->string('sort', '-created_at');
         $direction = str_starts_with($sort, '-') ? 'desc' : 'asc';
-        $column = $sortMap[ltrim($sort, '-')] ?? 'created_at';
-        $query->orderBy($column, $direction);
+        $key = ltrim($sort, '-');
+
+        if ($key === 'name') {
+            $query->orderBy(User::select('name')->whereColumn('users.id', 'customers.user_id'), $direction);
+        } else {
+            $query->orderBy($sortMap[$key] ?? 'created_at', $direction);
+        }
+        // Stable tie-break so rows created in the same second (e.g. imports) keep insertion order.
+        $query->orderBy('customers.id', $direction);
 
         return $this->paginated($query->paginate($this->perPage($request)), CustomerListResource::class);
     }
@@ -76,6 +89,12 @@ class CustomerController extends Controller
 
             $customer = Customer::create([
                 'user_id' => $user->id,
+                'entity_type' => $data['entity_type'] ?? 'individual',
+                'contact_person' => $data['contact_person'] ?? null,
+                'nzbn' => $data['nzbn'] ?? null,
+                'contact_id' => $data['contact_id'] ?? null,
+                'additional_emails' => $data['additional_emails'] ?? null,
+                'additional_phones' => $data['additional_phones'] ?? null,
                 'customer_since' => $data['customer_since'] ?? now()->toDateString(),
                 'notes' => $data['notes'] ?? null,
             ]);
@@ -128,8 +147,10 @@ class CustomerController extends Controller
         $customer->fill(array_filter([
             'customer_since' => $data['customer_since'] ?? null,
         ], fn ($v) => $v !== null));
-        if (array_key_exists('notes', $data)) {
-            $customer->notes = $data['notes'];
+        foreach (['entity_type', 'contact_person', 'nzbn', 'contact_id', 'additional_emails', 'additional_phones', 'notes'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $customer->{$field} = $data[$field];
+            }
         }
         $customer->save();
 
@@ -228,7 +249,13 @@ class CustomerController extends Controller
             ->withSum(['bookings as lifetime_spend' => fn ($q) => $q->where('status', BookingStatus::Completed->value)], 'total_price')
             ->when($request->filled('search'), function ($q) use ($request) {
                 $term = '%'.$request->string('search').'%';
-                $q->whereHas('user', fn ($u) => $u->where('name', 'like', $term)->orWhere('email', 'like', $term)->orWhere('phone', 'like', $term));
+                $q->where(fn ($w) => $w
+                    ->whereHas('user', fn ($u) => $u->where('name', 'like', $term)->orWhere('email', 'like', $term)->orWhere('phone', 'like', $term))
+                    ->orWhere('nzbn', 'like', $term)
+                    ->orWhere('contact_person', 'like', $term)
+                    ->orWhere('contact_id', 'like', $term)
+                    ->orWhere('additional_emails', 'like', $term)
+                    ->orWhere('additional_phones', 'like', $term));
             })
             ->orderByDesc('created_at')
             ->get();
@@ -237,13 +264,19 @@ class CustomerController extends Controller
 
         return response()->streamDownload(function () use ($customers) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Name', 'Email', 'Phone', 'Customer since', 'Bookings', 'Lifetime spend', 'Notes']);
+            fputcsv($handle, ['Type', 'Name', 'Contact person', 'Email', 'Phone', 'Other emails', 'Other phones', 'NZBN', 'Contact ID', 'Customer since', 'Bookings', 'Lifetime spend', 'Notes']);
 
             foreach ($customers as $customer) {
                 fputcsv($handle, [
+                    $customer->entity_type,
                     $customer->user?->name,
+                    $customer->contact_person,
                     $customer->user?->email,
                     $customer->user?->phone,
+                    implode('; ', $customer->additional_emails ?? []),
+                    implode('; ', $customer->additional_phones ?? []),
+                    $customer->nzbn,
+                    $customer->contact_id,
                     $customer->customer_since?->toDateString(),
                     (int) ($customer->bookings_count ?? 0),
                     (float) ($customer->lifetime_spend ?? 0),

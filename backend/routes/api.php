@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\CleanerController;
 use App\Http\Controllers\Api\V1\Admin\CustomerAddressController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Api\V1\Admin\InvoiceController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\ScheduleController;
 use App\Http\Controllers\Api\V1\Admin\SearchController;
@@ -208,6 +209,16 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::delete('cleaners/{cleaner}', [CleanerController::class, 'destroy']);
 
         // Customers
+        Route::patch('calendar-events/{calendarEvent}/notes', [CalendarFeedController::class, 'updateEventNotes']);
+
+        Route::get('invoices', [InvoiceController::class, 'index']);
+        Route::get('invoices/defaults', [InvoiceController::class, 'defaults']);
+        Route::post('invoices', [InvoiceController::class, 'store']);
+        Route::get('invoices/{invoice}', [InvoiceController::class, 'show']);
+        Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'pdf']);
+        Route::match(['put', 'patch'], 'invoices/{invoice}', [InvoiceController::class, 'update']);
+        Route::delete('invoices/{invoice}', [InvoiceController::class, 'destroy']);
+
         Route::get('customers', [CustomerController::class, 'index']);
         Route::get('customers/export', [CustomerController::class, 'export']);
         Route::post('customers', [CustomerController::class, 'store']);

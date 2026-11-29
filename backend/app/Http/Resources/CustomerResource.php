@@ -20,7 +20,13 @@ class CustomerResource extends JsonResource
         return [
             'id' => $this->id,
             'user_id' => $this->user_id,
+            'entity_type' => $this->entity_type ?? 'individual',
             'name' => $this->user?->name,
+            'contact_person' => $this->contact_person,
+            'nzbn' => $this->nzbn,
+            'contact_id' => $this->contact_id,
+            'additional_emails' => $this->additional_emails ?? [],
+            'additional_phones' => $this->additional_phones ?? [],
             'email' => $this->user?->email,
             'phone' => $this->user?->phone,
             'avatar_url' => $this->user?->avatar_path ? Storage::url($this->user->avatar_path) : null,

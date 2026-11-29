@@ -3,6 +3,7 @@
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingDetailSheet } from "@/components/admin/booking-detail-sheet";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
+import { BookingMonthCalendar, monthGridRange, QuoteTag } from "@/components/admin/booking-month-calendar";
 import { PageHeader } from "@/components/shared/page-header";
 import { Pagination } from "@/components/shared/pagination";
 import { LoadingRows, EmptyState, ErrorState } from "@/components/shared/states";
@@ -19,11 +20,12 @@ import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiGetPage, apiSend } from "@/lib/api";
 import { formatDate, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
-import type { Booking, BookingStatus, BulkDeleteResult } from "@/lib/types";
+import type { Booking, BookingStatus, BookingType, BulkDeleteResult, ScheduleDay } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
-import { CalendarPlus, Download, Eye, Trash2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { addMonths, format } from "date-fns";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 const STATUS_KEYS: BookingStatus[] = ["pending", "confirmed", "in_progress", "completed", "cancelled"];
@@ -37,6 +39,11 @@ export default function AdminBookingsPage() {
   const [search, setSearch] = useState("");
   const [unassigned, setUnassigned] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [newType, setNewType] = useState<BookingType>("work");
+  const [newDate, setNewDate] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<"calendar" | "table">("calendar");
+  const [typeFilter, setTypeFilter] = useState<"all" | BookingType>("all");
+  const [cursor, setCursor] = useState(new Date());
   const [detailId, setDetailId] = useState<number | null>(null);
   const [assignFor, setAssignFor] = useState<Booking | null>(null);
 
@@ -46,12 +53,47 @@ export default function AdminBookingsPage() {
     ...(status !== "all" ? { status } : {}),
     ...(search ? { search } : {}),
     ...(unassigned ? { unassigned: true } : {}),
+    ...(typeFilter !== "all" ? { booking_type: typeFilter } : {}),
   };
 
   const list = useQuery({
     queryKey: ["admin", "bookings", params],
     queryFn: () => apiGetPage<Booking>("admin/bookings", { params }),
+    enabled: view === "table",
   });
+
+  // Calendar view: same data source as the schedule, filtered client-side.
+  const grid = monthGridRange(cursor);
+  const month = useQuery({
+    queryKey: ["admin", "schedule", grid.from, grid.to],
+    queryFn: () => apiGet<ScheduleDay[]>("admin/schedule", { params: { from: grid.from, to: grid.to } }),
+    enabled: view === "calendar",
+  });
+  const byDate = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const map = new Map<string, Booking[]>();
+    month.data?.forEach((d) => {
+      const items = d.bookings.filter((b) =>
+        (status === "all" || b.status === status)
+        && (typeFilter === "all" || (b.booking_type ?? "work") === typeFilter)
+        && (!unassigned || (!b.cleaner_id && !(b.cleaners?.length)))
+        && (!term || b.reference.toLowerCase().includes(term) || (b.customer?.name ?? "").toLowerCase().includes(term)));
+      if (items.length) map.set(d.date, items);
+    });
+    return map;
+  }, [month.data, status, typeFilter, unassigned, search]);
+
+  const reschedule = useMutation({
+    mutationFn: ({ id, date }: { id: number; date: string }) => apiSend("patch", `admin/bookings/${id}`, { scheduled_date: date }),
+    onSuccess: (_r, v) => {
+      toast.success(`Job moved to ${formatDate(v.date, "d MMM yyyy")}.`);
+      qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
+      qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Could not move this job."),
+  });
+
+  const openNew = (type: BookingType, date?: string) => { setNewType(type); setNewDate(date); setShowNew(true); };
 
   const statusCounts = useQuery({
     queryKey: ["admin", "status-counts"],
@@ -110,16 +152,39 @@ export default function AdminBookingsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Bookings"
-        subtitle={list.data ? `${list.data.data.length} of ${list.data.meta.total} bookings shown` : "Manage all bookings"}
+        subtitle={view === "calendar" ? format(cursor, "MMMM yyyy") : list.data ? `${list.data.data.length} of ${list.data.meta.total} bookings shown` : "Manage all bookings"}
         actions={
-          <>
-            <Button variant="outline" onClick={exportCsv}>
-              <Download className="h-4 w-4" /> Export CSV
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+              {([["calendar", "Calendar", CalendarDays], ["table", "List", List]] as const).map(([v, label, Icon]) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setView(v)}
+                  className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition", view === v ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                >
+                  <Icon className="h-4 w-4" />{label}
+                </button>
+              ))}
+            </div>
+            {view === "calendar" ? (
+              <>
+                <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, -1))}><ChevronLeft className="h-4 w-4" /></Button>
+                <Button variant="outline" size="sm" onClick={() => setCursor(new Date())}>Today</Button>
+                <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, 1))}><ChevronRight className="h-4 w-4" /></Button>
+              </>
+            ) : (
+              <Button variant="outline" onClick={exportCsv}>
+                <Download className="h-4 w-4" /> Export CSV
+              </Button>
+            )}
+            <Button variant="outline" className="border-violet-300 text-violet-700 hover:bg-violet-50" onClick={() => openNew("quote")}>
+              <ClipboardCheck className="h-4 w-4" /> Quote visit
             </Button>
-            <Button onClick={() => setShowNew(true)}>
+            <Button onClick={() => openNew("work")}>
               <CalendarPlus className="h-4 w-4" /> New booking
             </Button>
-          </>
+          </div>
         }
       />
 
@@ -137,6 +202,18 @@ export default function AdminBookingsPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex rounded-lg border bg-card p-0.5 text-sm">
+          {([["all", "All types"], ["work", "Work"], ["quote", "Quote visits"]] as const).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => { setTypeFilter(v); setPage(1); }}
+              className={cn("rounded-md px-3 py-1 font-medium transition", typeFilter === v ? (v === "quote" ? "bg-violet-600 text-white" : "bg-primary text-primary-foreground") : "text-muted-foreground hover:text-foreground")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <Input
           placeholder="Search by reference or customer…"
           value={search}
@@ -149,7 +226,15 @@ export default function AdminBookingsPage() {
         </label>
       </div>
 
-      {list.isLoading ? (
+      {view === "calendar" ? (
+        <BookingMonthCalendar
+          cursor={cursor}
+          byDate={byDate}
+          onBookingClick={setDetailId}
+          onCreate={(date) => openNew("work", date)}
+          onReschedule={(id, date) => reschedule.mutate({ id, date })}
+        />
+      ) : list.isLoading ? (
         <LoadingRows />
       ) : list.isError ? (
         <ErrorState onRetry={() => list.refetch()} />
@@ -188,7 +273,10 @@ export default function AdminBookingsPage() {
                       aria-label={`Select ${b.reference}`}
                     />
                   </TableCell>
-                  <TableCell className="font-medium">{b.reference}</TableCell>
+                  <TableCell className="font-medium">
+                    {b.reference}
+                    {b.booking_type === "quote" ? <QuoteTag className="ml-1.5" /> : null}
+                  </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {formatDate(b.scheduled_date)}
                     <span className="block text-xs text-muted-foreground">
@@ -249,7 +337,7 @@ export default function AdminBookingsPage() {
         </div>
       )}
 
-      <Pagination meta={list.data?.meta} onPage={setPage} />
+      {view === "table" ? <Pagination meta={list.data?.meta} onPage={setPage} /> : null}
 
       <BulkActionBar
         count={bulk.count}
@@ -259,7 +347,7 @@ export default function AdminBookingsPage() {
         onDelete={() => bulkDelete.mutate()}
       />
 
-      <BookingFormDialog open={showNew} onOpenChange={setShowNew} />
+      <BookingFormDialog open={showNew} onOpenChange={setShowNew} initialType={newType} initialDate={newDate} />
       <BookingDetailSheet bookingId={detailId} open={detailId !== null} onOpenChange={(o) => !o && setDetailId(null)} />
       <AssignCleanerDialog booking={assignFor} open={assignFor !== null} onOpenChange={(o) => !o && setAssignFor(null)} />
     </div>

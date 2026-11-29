@@ -39,10 +39,15 @@ class BookingService
         $startTime = $this->normalizeTime($data['start_time']);
         $duration = isset($data['duration_hours']) ? (float) $data['duration_hours'] : $selection['default_duration'];
 
+        $isQuote = ($data['booking_type'] ?? Booking::TYPE_WORK) === Booking::TYPE_QUOTE;
+
         foreach ($services as $service) {
             $this->assertServiceBookable($service, $enforceCustomerRules);
         }
-        $this->assertDurationWithinCombinedBounds($selection['min_duration'], $selection['max_duration'], $duration);
+        // A quote visit is a short site inspection, so the service's job-length limits don't apply.
+        if (! $isQuote) {
+            $this->assertDurationWithinCombinedBounds($selection['min_duration'], $selection['max_duration'], $duration);
+        }
         $this->assertWithinBusinessHours($startTime, $duration);
 
         if ($enforceCustomerRules) {
@@ -63,9 +68,16 @@ class BookingService
             $overridden = true;
         }
 
-        $booking = DB::transaction(function () use ($data, $services, $primary, $date, $startTime, $duration, $address, $pricePerHour, $total, $overridden, $actor, $source) {
+        // Quote visits are free; the quoted price is agreed afterwards.
+        if ($isQuote) {
+            $total = 0.0;
+            $overridden = true;
+        }
+
+        $booking = DB::transaction(function () use ($data, $services, $primary, $date, $startTime, $duration, $address, $pricePerHour, $total, $overridden, $actor, $source, $isQuote) {
             $booking = Booking::create([
                 'reference' => $this->generateReference(),
+                'booking_type' => $isQuote ? Booking::TYPE_QUOTE : Booking::TYPE_WORK,
                 'customer_id' => $data['customer_id'],
                 'service_id' => $primary->id,
                 'cleaner_id' => null,

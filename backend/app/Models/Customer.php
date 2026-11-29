@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[Fillable(['user_id', 'customer_since', 'notes'])]
+#[Fillable(['user_id', 'entity_type', 'contact_person', 'nzbn', 'contact_id', 'additional_emails', 'additional_phones', 'customer_since', 'notes'])]
 class Customer extends Model
 {
     /** @use HasFactory<CustomerFactory> */
@@ -21,6 +21,8 @@ class Customer extends Model
     {
         return [
             'customer_since' => 'date',
+            'additional_emails' => 'array',
+            'additional_phones' => 'array',
         ];
     }
 

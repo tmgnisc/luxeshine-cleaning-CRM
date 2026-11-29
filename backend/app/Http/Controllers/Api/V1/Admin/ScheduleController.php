@@ -79,7 +79,7 @@ class ScheduleController extends Controller
 
         $feeds = CalendarFeed::query()
             ->where('is_active', true)
-            ->with(['events' => function ($q) use ($from, $to) {
+            ->with(['customer.user', 'events' => function ($q) use ($from, $to) {
                 $q->whereDate('starts_on', '<=', $to->toDateString())
                     ->where(function ($inner) use ($from) {
                         $inner->whereNull('ends_on')->orWhereDate('ends_on', '>=', $from->toDateString());
@@ -94,6 +94,8 @@ class ScheduleController extends Controller
             'name' => $feed->name,
             'location' => $feed->location,
             'source' => $feed->source,
+            'customer_id' => $feed->customer_id,
+            'customer_name' => $feed->customer?->user?->name,
             'events' => $feed->events->map(function (CalendarEvent $event) {
                 $start = $event->starts_on;
                 $end = $event->ends_on ?? $event->starts_on;
@@ -104,6 +106,7 @@ class ScheduleController extends Controller
                     'summary' => $event->summary,
                     'location' => $event->location,
                     'status' => $event->status,
+                    'notes' => $event->notes,
                     'starts_on' => $start?->toDateString(),
                     'ends_on' => $event->ends_on?->toDateString(),
                     'nights' => $start && $end ? max(0, $start->diffInDays($end)) : null,

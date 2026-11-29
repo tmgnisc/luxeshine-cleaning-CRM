@@ -15,10 +15,15 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import type { CalendarFeed, CalendarFeedSource } from "@/lib/types";
+import type { CalendarFeed, CalendarFeedSource, Customer } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, PlugZap, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { CustomerPicker } from "@/components/admin/customer-picker";
+
+function toPayload({ customer, ...rest }: FeedForm) {
+  return { ...rest, customer_id: customer?.id ?? null };
+}
 import { toast } from "sonner";
 
 const SOURCES: { value: CalendarFeedSource; label: string }[] = [
@@ -30,9 +35,13 @@ const SOURCES: { value: CalendarFeedSource; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-type FeedForm = { id?: number; name: string; source: CalendarFeedSource; location: string; url: string; is_active: boolean };
+type FeedForm = { id?: number; name: string; source: CalendarFeedSource; location: string; url: string; is_active: boolean; customer: Customer | null };
 
-const EMPTY: FeedForm = { name: "", source: "airbnb", location: "", url: "", is_active: true };
+const EMPTY: FeedForm = { name: "", source: "airbnb", location: "", url: "", is_active: true, customer: null };
+
+/** Minimal customer object for showing an already-linked owner in the picker. */
+const linkedCustomer = (f: CalendarFeed): Customer | null =>
+  f.customer_id ? ({ id: f.customer_id, name: f.customer_name ?? "Customer", email: "" } as Customer) : null;
 
 export default function AdminIntegrationsPage() {
   const qc = useQueryClient();
@@ -48,8 +57,8 @@ export default function AdminIntegrationsPage() {
   const save = useMutation({
     mutationFn: (f: FeedForm) =>
       f.id
-        ? apiSend("put", `admin/calendar-feeds/${f.id}`, f)
-        : apiSend("post", "admin/calendar-feeds", f),
+        ? apiSend("put", `admin/calendar-feeds/${f.id}`, toPayload(f))
+        : apiSend("post", "admin/calendar-feeds", toPayload(f)),
     onSuccess: () => { toast.success("Calendar feed saved."); setForm(null); invalidate(); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not save feed."),
   });
@@ -82,7 +91,7 @@ export default function AdminIntegrationsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Integrations"
-        subtitle="Connect Airbnb and other iCal calendars. Reservations appear read-only on the Schedule."
+        subtitle="Connect Airbnb and other iCal calendars. Reservations appear read-only on the Airbnb page."
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => syncAll.mutate()} disabled={syncAll.isPending || rows.length === 0}>
@@ -129,6 +138,7 @@ export default function AdminIntegrationsPage() {
                   <TableCell className="font-medium">
                     {f.name}
                     {f.location ? <span className="block text-xs font-normal text-muted-foreground">{f.location}</span> : null}
+                    {f.customer_name ? <span className="block text-xs font-normal text-primary">Billed to {f.customer_name}</span> : null}
                   </TableCell>
                   <TableCell><Badge variant="secondary">{SOURCES.find((s) => s.value === f.source)?.label ?? f.source}</Badge></TableCell>
                   <TableCell className="text-sm">
@@ -148,7 +158,7 @@ export default function AdminIntegrationsPage() {
                       <Button size="icon" variant="ghost" title="Sync now" onClick={() => sync.mutate(f.id)} disabled={sync.isPending}>
                         <RefreshCw className="h-4 w-4" />
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => setForm({ id: f.id, name: f.name, source: f.source, location: f.location ?? "", url: f.url, is_active: f.is_active })}>
+                      <Button size="sm" variant="outline" onClick={() => setForm({ id: f.id, name: f.name, source: f.source, location: f.location ?? "", url: f.url, is_active: f.is_active, customer: linkedCustomer(f) })}>
                         Edit
                       </Button>
                       <Button size="icon" variant="ghost" className="text-destructive" title="Delete" onClick={() => setDeleteFeed(f)}>
@@ -185,6 +195,10 @@ export default function AdminIntegrationsPage() {
               <div className="space-y-1.5">
                 <Label>Location <span className="font-normal text-muted-foreground">(shown on the calendar)</span></Label>
                 <Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="e.g. 12 Lakefront Rd, Taupō" />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Customer / owner <span className="font-normal text-muted-foreground">(prefills bookings made from this calendar)</span></Label>
+                <CustomerPicker value={form.customer} onChange={(c) => setForm({ ...form, customer: c })} placeholder="Type the property owner's name…" />
               </div>
               <div className="space-y-1.5">
                 <Label>iCal URL</Label>

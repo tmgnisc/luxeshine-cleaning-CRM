@@ -19,6 +19,7 @@ class BookingResource extends JsonResource
         return [
             'id' => $this->id,
             'reference' => $this->reference,
+            'booking_type' => $this->booking_type ?? 'work',
             'status' => $this->status->value,
             'source' => $this->source->value,
             'scheduled_date' => $this->scheduled_date?->toDateString(),

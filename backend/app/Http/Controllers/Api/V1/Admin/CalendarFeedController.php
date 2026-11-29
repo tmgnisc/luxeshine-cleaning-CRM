@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Concerns\ApiResponses;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\CalendarFeedResource;
+use App\Models\CalendarEvent;
 use App\Models\CalendarFeed;
 use App\Services\ActivityLogger;
 use App\Services\IcalSyncService;
@@ -23,7 +24,7 @@ class CalendarFeedController extends Controller
 
     public function index(): JsonResponse
     {
-        $feeds = CalendarFeed::query()->orderBy('name')->get();
+        $feeds = CalendarFeed::query()->with('customer.user')->orderBy('name')->get();
 
         return $this->ok(CalendarFeedResource::collection($feeds)->resolve());
     }
@@ -85,6 +86,16 @@ class CalendarFeedController extends Controller
         );
     }
 
+    /** Save admin notes on a single stay (kept across feed syncs). */
+    public function updateEventNotes(Request $request, CalendarEvent $calendarEvent): JsonResponse
+    {
+        $data = $request->validate(['notes' => ['nullable', 'string', 'max:2000']]);
+        $calendarEvent->update(['notes' => $data['notes'] ?? null]);
+        $this->activity->log('calendar_event.notes_updated', $calendarEvent);
+
+        return $this->ok(['id' => $calendarEvent->id, 'notes' => $calendarEvent->notes], 'Notes saved.');
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -94,6 +105,7 @@ class CalendarFeedController extends Controller
             'name' => [$feed ? 'sometimes' : 'required', 'string', 'max:120'],
             'source' => ['sometimes', Rule::in(['airbnb', 'booking_com', 'vrbo', 'google', 'ical', 'other'])],
             'location' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'customer_id' => ['sometimes', 'nullable', 'integer', 'exists:customers,id'],
             'url' => [$feed ? 'sometimes' : 'required', 'url', 'max:2048'],
             'is_active' => ['sometimes', 'boolean'],
         ]);

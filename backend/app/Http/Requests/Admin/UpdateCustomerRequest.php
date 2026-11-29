@@ -20,7 +20,15 @@ class UpdateCustomerRequest extends FormRequest
         $userId = $this->route('customer')?->user_id;
 
         return [
+            'entity_type' => ['sometimes', 'in:individual,company'],
             'name' => ['sometimes', 'required', 'string', 'max:120'],
+            'contact_person' => ['nullable', 'string', 'max:120'],
+            'nzbn' => ['nullable', 'regex:/^\d{13}$/'],
+            'contact_id' => ['nullable', 'string', 'max:60'],
+            'additional_emails' => ['nullable', 'array', 'max:10'],
+            'additional_emails.*' => ['email', 'max:190', 'distinct'],
+            'additional_phones' => ['nullable', 'array', 'max:10'],
+            'additional_phones.*' => ['string', 'max:30', 'distinct'],
             'email' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($userId)],
             'phone' => ['nullable', 'string', 'max:30'],
             'customer_since' => ['nullable', 'date'],
@@ -36,5 +44,29 @@ class UpdateCustomerRequest extends FormRequest
             'addresses.*.access_instructions' => ['nullable', 'string', 'max:1000'],
             'addresses.*.is_default' => ['boolean'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return ['nzbn.regex' => 'The NZBN must be exactly 13 digits.'];
+    }
+
+    protected function prepareForValidation(): void
+    {
+        foreach (['additional_emails', 'additional_phones'] as $field) {
+            if (is_array($this->input($field))) {
+                $this->merge([$field => array_values(array_filter(
+                    array_map(fn ($v) => is_string($v) ? trim($v) : $v, $this->input($field)),
+                    fn ($v) => $v !== null && $v !== '',
+                ))]);
+            }
+        }
+
+        if ($this->filled('nzbn')) {
+            $this->merge(['nzbn' => preg_replace('/\s+/', '', (string) $this->input('nzbn'))]);
+        }
     }
 }

@@ -18,6 +18,7 @@ class StoreBookingRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'booking_type' => ['sometimes', Rule::in(['work', 'quote'])],
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')],
             'service_id' => ['required_without:service_ids', 'nullable', 'integer', Rule::exists('services', 'id')],
             'service_ids' => ['required_without:service_id', 'array', 'min:1'],

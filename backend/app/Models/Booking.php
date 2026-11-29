@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'reference', 'customer_id', 'service_id', 'cleaner_id', 'address_id', 'address_snapshot',
+    'reference', 'booking_type', 'customer_id', 'service_id', 'cleaner_id', 'address_id', 'address_snapshot',
     'scheduled_date', 'start_time', 'duration_hours', 'end_time', 'price_per_hour', 'total_price',
     'price_overridden', 'status', 'is_paid', 'paid_at', 'customer_notes', 'internal_notes',
     'cancellation_reason', 'cancelled_by', 'cancelled_at', 'started_at', 'completed_at',
@@ -24,6 +24,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ])]
 class Booking extends Model
 {
+    public const TYPE_WORK = 'work';
+
+    public const TYPE_QUOTE = 'quote';
+
     /** @use HasFactory<BookingFactory> */
     use HasFactory, SoftDeletes;
 

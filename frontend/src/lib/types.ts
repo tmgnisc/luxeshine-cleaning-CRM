@@ -81,9 +81,12 @@ export interface Address {
   is_default: boolean;
 }
 
+export type BookingType = "work" | "quote";
+
 export interface Booking {
   id: number;
   reference: string;
+  booking_type?: BookingType;
   status: BookingStatus;
   source: "website" | "admin";
   scheduled_date: string;
@@ -164,10 +167,19 @@ export interface TimeOff {
   reason: string | null;
 }
 
+export type CustomerEntityType = "individual" | "company";
+
 export interface Customer {
   id: number;
   user_id: number;
+  entity_type: CustomerEntityType;
   name: string;
+  contact_person: string | null;
+  nzbn: string | null;
+  contact_id: string | null;
+  additional_emails?: string[];
+  additional_phones?: string[];
+  created_at?: string | null;
   email: string;
   phone: string | null;
   is_active: boolean;
@@ -229,6 +241,8 @@ export interface CalendarFeed {
   name: string;
   source: CalendarFeedSource;
   location: string | null;
+  customer_id: number | null;
+  customer_name: string | null;
   url: string;
   is_active: boolean;
   last_synced_at: string | null;
@@ -243,11 +257,13 @@ export interface CalendarEvent {
   feed_id: number;
   feed_name?: string;
   feed_location?: string | null;
+  feed_customer_id?: number | null;
   source?: CalendarFeedSource;
   uid: string;
   summary: string | null;
   location: string | null;
   status: "reserved" | "blocked" | null;
+  notes?: string | null;
   starts_on: string | null;
   ends_on: string | null;
   is_checkin?: boolean;
@@ -263,6 +279,7 @@ export interface PropertyReservation {
   starts_on: string | null;
   ends_on: string | null;
   nights: number | null;
+  notes?: string | null;
 }
 
 export interface PropertyCalendar {
@@ -270,6 +287,8 @@ export interface PropertyCalendar {
   name: string;
   location: string | null;
   source: CalendarFeedSource;
+  customer_id: number | null;
+  customer_name: string | null;
   events: PropertyReservation[];
 }
 
@@ -299,4 +318,52 @@ export interface DashboardStats {
   staff_total: number;
   staff_available: number;
   alerts: { unassigned_soon: number; reviews_awaiting: number; overdue: number };
+}
+
+export type InvoiceTaxMode = "exclusive" | "inclusive";
+export type GstCode = "gst15" | "zero" | "exempt";
+export type InvoiceStatus = "draft" | "sent" | "paid" | "void";
+
+export interface InvoiceItem {
+  id?: number;
+  booking_id: number | null;
+  description: string;
+  quantity: number;
+  unit_price: number;
+  gst_code: GstCode;
+  amount?: number;
+}
+
+export interface Invoice {
+  id: number;
+  number: string;
+  customer_id: number;
+  customer_name: string;
+  booking_id: number | null;
+  booking_reference?: string | null;
+  customer_po: string | null;
+  issue_date: string;
+  due_date: string;
+  tax_mode: InvoiceTaxMode;
+  status: InvoiceStatus;
+  display_status: InvoiceStatus | "overdue";
+  bill_to_name: string;
+  bill_to_email: string | null;
+  bill_to_nzbn: string | null;
+  bill_to_address: string | null;
+  subtotal: number;
+  gst_total: number;
+  total: number;
+  amount_paid: number;
+  balance_due: number;
+  notes: string | null;
+  items?: InvoiceItem[];
+  created_at: string | null;
+}
+
+export interface InvoiceDefaults {
+  number: string;
+  issue_date: string;
+  due_date: string;
+  due_days: number;
 }

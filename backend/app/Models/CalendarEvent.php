@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'calendar_feed_id', 'uid', 'summary', 'description', 'location',
-    'starts_on', 'ends_on', 'status',
+    'starts_on', 'ends_on', 'status', 'notes',
 ])]
 class CalendarEvent extends Model
 {
