@@ -1,0 +1,128 @@
+name: Deploy to cPanel
+
+# Builds the Laravel API and Next.js app, ships them to cPanel over SSH (rsync),
+# warms Laravel caches and restarts the Passenger Node app.
+#
+# DB SAFETY: this workflow NEVER runs migrations or seeders by default. Production
+# data is left untouched. See the "Optional: run pending migrations" step — it is
+# commented out on purpose. Only enable it for a release that adds schema changes,
+# and it still only applies *pending* migrations (never drops or seeds data).
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Never let two production deploys overlap.
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ---------- Build backend (Laravel) ----------
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, mbstring, intl, bcmath, zip, gd
+          tools: composer:v2
+
+      - name: Composer install (production, no dev)
+        working-directory: backend
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+
+      # ---------- Build frontend (Next.js) ----------
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: NPM ci + build
+        working-directory: frontend
+        env:
+          # Build-time public vars (baked into the bundle). Set NEXT_PUBLIC_SITE_NAME
+          # as a repo Variable if you want a custom name; falls back otherwise.
+          NEXT_PUBLIC_SITE_NAME: ${{ vars.NEXT_PUBLIC_SITE_NAME || 'Dust to Done' }}
+        run: |
+          npm ci
+          npm run build
+
+      # ---------- Ship to cPanel over SSH ----------
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.CPANEL_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$SSH_PORT" -H "${{ secrets.CPANEL_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      # Backend: deploy code + the CI-built vendor/, but PRESERVE the server's
+      # .env, storage/ (uploads, logs, queue) and bootstrap/cache.
+      - name: Rsync backend
+        run: |
+          rsync -az --delete \
+            --exclude='.env' \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='storage/' \
+            --exclude='public/storage' \
+            --exclude='bootstrap/cache/' \
+            --exclude='tests/' \
+            --exclude='node_modules/' \
+            -e "ssh -p $SSH_PORT -i ~/.ssh/id_deploy" \
+            ./backend/ "${{ secrets.CPANEL_USER }}@${{ secrets.CPANEL_HOST }}:${{ secrets.BACKEND_PATH }}/"
+
+      # Frontend: deploy the built .next + public + manifests, PRESERVE server .env*.
+      - name: Rsync frontend
+        run: |
+          rsync -az --delete \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='.git/' \
+            --exclude='node_modules/' \
+            -e "ssh -p $SSH_PORT -i ~/.ssh/id_deploy" \
+            ./frontend/ "${{ secrets.CPANEL_USER }}@${{ secrets.CPANEL_HOST }}:${{ secrets.FRONTEND_PATH }}/"
+
+      # ---------- Post-deploy on the server ----------
+      - name: Warm Laravel caches, install frontend deps, restart Node app
+        run: |
+          ssh -p "$SSH_PORT" -i ~/.ssh/id_deploy \
+            "${{ secrets.CPANEL_USER }}@${{ secrets.CPANEL_HOST }}" bash -s <<'REMOTE'
+          set -euo pipefail
+
+          BACKEND="${{ secrets.BACKEND_PATH }}"
+          FRONTEND="${{ secrets.FRONTEND_PATH }}"
+
+          # --- Laravel ---
+          cd "$BACKEND"
+          php artisan down || true
+
+          # Optional: run pending migrations (DISABLED by default for DB safety).
+          # Only uncomment for a release that ships NEW migrations. It applies pending
+          # migrations only and never drops or seeds data. Back up the DB first.
+          # php artisan migrate --force
+
+          php artisan storage:link 2>/dev/null || true
+          php artisan config:cache
+          php artisan route:cache
+          php artisan view:cache
+          php artisan queue:restart || true
+          php artisan up
+
+          # --- Next.js (Passenger) ---
+          cd "$FRONTEND"
+          npm ci --omit=dev
+          mkdir -p tmp && touch tmp/restart.txt   # Passenger picks up new code
+          REMOTE
+
+      - name: Done
+        run: echo "Deployed ${{ github.sha }} to cPanel. DB left untouched."
