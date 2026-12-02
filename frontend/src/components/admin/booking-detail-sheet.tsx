@@ -4,11 +4,14 @@ import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
-import type { Booking, Invoice, PriceType } from "@/lib/types";
-import { ArrowRightLeft, CalendarClock, Check, FileText, X } from "lucide-react";
+import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
+import type { Booking, BookingStatus, Invoice, PriceType } from "@/lib/types";
+import { ArrowRightLeft, CalendarClock, Check, FileText, UserPlus, X } from "lucide-react";
+import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { QuoteTag } from "@/components/admin/booking-month-calendar";
 import { NotesEditor, saveJobNotes } from "@/components/admin/notes-editor";
 import Link from "next/link";
@@ -34,6 +37,7 @@ export function BookingDetailSheet({
 }) {
   const qc = useQueryClient();
   const currency = useCurrency();
+  const [assignOpen, setAssignOpen] = useState(false);
 
   const { data: booking } = useQuery({
     queryKey: ["admin", "booking", bookingId],
@@ -66,6 +70,20 @@ export function BookingDetailSheet({
     qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
     qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
   };
+
+  const changeStatus = useMutation({
+    mutationFn: (next: BookingStatus) =>
+      apiSend("patch", `admin/bookings/${bookingId}/status`, {
+        status: next,
+        cancellation_reason: next === "cancelled" ? "Cancelled by admin" : undefined,
+      }),
+    onSuccess: () => {
+      toast.success("Status updated.");
+      invalidate();
+      qc.invalidateQueries({ queryKey: ["admin", "status-counts"] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Transition not allowed."),
+  });
 
   const resolveReschedule = useMutation({
     mutationFn: (action: "approve" | "reject") => apiSend("patch", `admin/bookings/${bookingId}/reschedule/${action}`),
@@ -105,15 +123,30 @@ export function BookingDetailSheet({
                 {booking.booking_type === "quote" ? "Convert to work job" : "Mark as quote visit"}
               </Button>
             </div>
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2">
+              <span>
+                <span className="block text-xs text-muted-foreground">Job status</span>
+                <span className="font-medium">{BOOKING_STATUS[booking.status].label}</span>
+              </span>
+              <StatusSelect status={booking.status} pending={changeStatus.isPending} onChange={(next) => changeStatus.mutate(next)} />
+            </div>
             <Row label="Customer" value={booking.customer?.name} sub={booking.customer?.phone} />
             <Row
               label={booking.services && booking.services.length > 1 ? "Services" : "Service"}
               value={booking.services && booking.services.length > 0 ? booking.services.map((s) => s.name).join(", ") : booking.service?.name}
             />
-            <Row
-              label={booking.cleaners && booking.cleaners.length > 1 ? "Cleaners" : "Cleaner"}
-              value={booking.cleaners && booking.cleaners.length > 0 ? booking.cleaners.map((c) => c.name).join(", ") : (booking.cleaner?.name ?? "Unassigned")}
-            />
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-muted-foreground">{booking.cleaners && booking.cleaners.length > 1 ? "Cleaners" : "Cleaner"}</span>
+              <div className="flex items-center gap-2 text-right">
+                <span className="font-medium">
+                  {booking.cleaners && booking.cleaners.length > 0 ? booking.cleaners.map((c) => c.name).join(", ") : (booking.cleaner?.name ?? "Unassigned")}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => setAssignOpen(true)}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  {booking.cleaners?.length || booking.cleaner ? "Change" : "Assign"}
+                </Button>
+              </div>
+            </div>
             <Row
               label="Address"
               value={booking.address_snapshot
@@ -187,7 +220,28 @@ export function BookingDetailSheet({
           </div>
         ) : null}
       </SheetContent>
+      <AssignCleanerDialog booking={booking ?? null} open={assignOpen} onOpenChange={setAssignOpen} />
     </Sheet>
+  );
+}
+
+function StatusSelect({ status, pending, onChange }: { status: BookingStatus; pending: boolean; onChange: (next: BookingStatus) => void }) {
+  const options = NEXT_STATUSES[status];
+  if (options.length === 0) {
+    return null;
+  }
+  return (
+    <Select value={status} disabled={pending} onValueChange={(v) => onChange(v as BookingStatus)}>
+      <SelectTrigger className="h-8 w-[150px]">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={status} disabled>{BOOKING_STATUS[status].label}</SelectItem>
+        {options.map((o) => (
+          <SelectItem key={o} value={o}>{BOOKING_STATUS[o].label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

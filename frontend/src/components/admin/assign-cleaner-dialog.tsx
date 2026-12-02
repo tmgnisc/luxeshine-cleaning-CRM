@@ -76,6 +76,7 @@ export function AssignCleanerDialog({
       toast.success("Assignment updated.");
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
       qc.invalidateQueries({ queryKey: ["admin", "booking", booking?.id] });
+      qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
       onOpenChange(false);
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update assignment."),
