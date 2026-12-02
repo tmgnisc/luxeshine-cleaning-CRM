@@ -1,6 +1,7 @@
 "use client";
 
 import { CleanerFormDialog } from "@/components/admin/cleaner-form-dialog";
+import { TimeOffRequestsCard } from "@/components/admin/time-off-requests-card";
 import { BulkActionBar } from "@/components/shared/bulk-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { Pagination } from "@/components/shared/pagination";
@@ -29,6 +30,7 @@ export default function AdminStaffPage() {
   const [verification, setVerification] = useState("all");
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
+  const [editing, setEditing] = useState<Cleaner | null>(null);
 
   const params = { page, per_page: 15, ...(verification !== "all" ? { verification_status: verification } : {}), ...(search ? { search } : {}) };
   const list = useQuery({ queryKey: ["admin", "cleaners", params], queryFn: () => apiGetPage<Cleaner>("admin/cleaners", { params }) });
@@ -137,7 +139,12 @@ export default function AdminStaffPage() {
                     </Select>
                   </TableCell>
                   <TableCell><Switch checked={c.is_available} onCheckedChange={(v) => setAvail.mutate({ id: c.id, value: v })} /></TableCell>
-                  <TableCell className="text-right"><Button size="sm" variant="outline" asChild><Link href={`/admin/staff/${c.id}`}>View</Link></Button></TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setEditing(c)}>Edit</Button>
+                      <Button size="sm" variant="outline" asChild><Link href={`/admin/staff/${c.id}`}>View</Link></Button>
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -145,6 +152,9 @@ export default function AdminStaffPage() {
         </div>
       )}
       <Pagination meta={list.data?.meta} onPage={setPage} />
+
+      <TimeOffRequestsCard />
+
       <BulkActionBar
         count={bulk.count}
         noun="cleaner"
@@ -153,6 +163,7 @@ export default function AdminStaffPage() {
         onDelete={() => bulkDelete.mutate()}
       />
       <CleanerFormDialog open={showNew} onOpenChange={setShowNew} />
+      <CleanerFormDialog open={editing !== null} onOpenChange={(o) => { if (!o) setEditing(null); }} cleaner={editing} />
     </div>
   );
 }

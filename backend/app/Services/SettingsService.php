@@ -88,6 +88,7 @@ class SettingsService
             'support_phone' => $all['support_phone'] ?? null,
             'support_email' => $all['support_email'] ?? null,
             'office_address' => $all['office_address'] ?? null,
+            'google_review_url' => $all['google_review_url'] ?? null,
             'currency' => $all['currency'] ?? 'NZD',
             'business_open_time' => $all['business_open_time'] ?? null,
             'business_close_time' => $all['business_close_time'] ?? null,

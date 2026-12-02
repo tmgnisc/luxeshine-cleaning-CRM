@@ -56,6 +56,7 @@ export default function AdminSettingsPage() {
         <Field label="Support phone"><Input value={str("support_phone")} onChange={(e) => set("support_phone", e.target.value)} /></Field>
         <Field label="Support email"><Input value={str("support_email")} onChange={(e) => set("support_email", e.target.value)} /></Field>
         <Field label="Office address"><Input value={str("office_address")} onChange={(e) => set("office_address", e.target.value)} /></Field>
+        <Field label="Google review link (shown to customers after a completed job)"><Input value={str("google_review_url")} onChange={(e) => set("google_review_url", e.target.value)} placeholder="https://g.page/r/…/review" /></Field>
       </Section>
 
       <Section title="Invoicing">

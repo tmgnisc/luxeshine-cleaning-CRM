@@ -83,6 +83,7 @@ export default function AdminSchedulePage() {
       notes: `Turnover clean at ${ev.feed_name ?? "property"}${where ? ` — ${where}` : ""} after checkout (${shortLabel(ev)}).`,
       customerId: ev.feed_customer_id ?? null,
       jobNotes: ev.notes ?? null,
+      eventId: ev.id,
       context: {
         property: ev.feed_name ?? "Property",
         location: where,
@@ -216,6 +217,7 @@ export default function AdminSchedulePage() {
         initialCustomerId={prefill.customerId}
         jobContext={prefill.context}
         initialJobNotes={prefill.jobNotes}
+        calendarEventId={prefill.eventId}
       />
       <BookingDetailSheet bookingId={detailId} open={detailId !== null} onOpenChange={(o) => !o && setDetailId(null)} />
     </div>

@@ -65,7 +65,10 @@ class BookingController extends Controller
     {
         $this->ensureOwns($request, $booking);
 
-        $booking->load(['service', 'cleaner.user', 'address', 'review', 'statusHistory.changedBy']);
+        $booking->load([
+            'service', 'cleaner.user', 'cleaner.services', 'address', 'review', 'statusHistory.changedBy',
+            'cleaner.reviews' => fn ($q) => $q->where('is_published', true)->with('customer.user')->latest()->limit(5),
+        ]);
 
         return $this->ok(new BookingResource($booking));
     }
@@ -74,16 +77,16 @@ class BookingController extends Controller
     {
         $this->ensureOwns($request, $booking);
 
-        $booking = $this->bookings->reschedule(
+        $booking = $this->bookings->requestReschedule(
             $booking,
             $request->string('scheduled_date'),
             $request->string('start_time'),
             $request->filled('duration_hours') ? (float) $request->input('duration_hours') : null,
             $request->user(),
-            enforceCustomerRules: true,
+            $request->input('reason'),
         );
 
-        return $this->ok(new BookingResource($booking), 'Booking rescheduled.');
+        return $this->ok(new BookingResource($booking), 'Reschedule request submitted. We will confirm it shortly.');
     }
 
     public function cancel(CancelBookingRequest $request, Booking $booking): JsonResponse

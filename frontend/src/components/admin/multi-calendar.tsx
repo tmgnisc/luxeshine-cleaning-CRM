@@ -24,6 +24,8 @@ export interface BookingPrefill {
   customerId?: number | null;
   context?: BookingJobContext | null;
   jobNotes?: string | null;
+  /** The Airbnb/iCal stay being converted into a job, if any. */
+  eventId?: number | null;
 }
 
 type Selected = { property: PropertyCalendar; reservation: PropertyReservation } | null;

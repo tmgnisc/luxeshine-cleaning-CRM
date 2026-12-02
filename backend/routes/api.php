@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Admin\SearchController;
 use App\Http\Controllers\Api\V1\Admin\ServiceCategoryController;
 use App\Http\Controllers\Api\V1\Admin\ServiceController;
 use App\Http\Controllers\Api\V1\Admin\SettingController;
+use App\Http\Controllers\Api\V1\Admin\TimeOffController as AdminTimeOffController;
 use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
@@ -181,6 +182,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::match(['put', 'patch'], 'bookings/{booking}', [AdminBookingController::class, 'update']);
         Route::patch('bookings/{booking}/status', [AdminBookingController::class, 'changeStatus']);
         Route::patch('bookings/{booking}/assign', [AdminBookingController::class, 'assign']);
+        Route::patch('bookings/{booking}/reschedule/approve', [AdminBookingController::class, 'approveReschedule']);
+        Route::patch('bookings/{booking}/reschedule/reject', [AdminBookingController::class, 'rejectReschedule']);
         Route::patch('bookings/{booking}/paid', [AdminBookingController::class, 'paid']);
         Route::delete('bookings/{booking}', [AdminBookingController::class, 'destroy']);
         Route::get('available-cleaners', [AdminBookingController::class, 'availableCleaners']);
@@ -208,8 +211,14 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::patch('cleaners/{cleaner}/verification', [CleanerController::class, 'verification']);
         Route::delete('cleaners/{cleaner}', [CleanerController::class, 'destroy']);
 
+        Route::get('time-off', [AdminTimeOffController::class, 'index']);
+        Route::patch('time-off/{timeOff}/approve', [AdminTimeOffController::class, 'approve']);
+        Route::patch('time-off/{timeOff}/reject', [AdminTimeOffController::class, 'reject']);
+        Route::patch('time-off/{timeOff}/cancel', [AdminTimeOffController::class, 'cancel']);
+
         // Customers
         Route::patch('calendar-events/{calendarEvent}/notes', [CalendarFeedController::class, 'updateEventNotes']);
+        Route::post('calendar-events/{calendarEvent}/convert', [CalendarFeedController::class, 'convertEventToJob']);
 
         Route::get('invoices', [InvoiceController::class, 'index']);
         Route::get('invoices/defaults', [InvoiceController::class, 'defaults']);

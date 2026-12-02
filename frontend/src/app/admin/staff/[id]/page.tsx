@@ -9,14 +9,15 @@ import { VerificationBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CleanerFormDialog } from "@/components/admin/cleaner-form-dialog";
 import { apiGet } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { DAY_LABELS } from "@/lib/status";
 import type { Cleaner, Service, WorkingHour } from "@/lib/types";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Briefcase, Star } from "lucide-react";
+import { ArrowLeft, Briefcase, Pencil, Star } from "lucide-react";
 import Link from "next/link";
-import { use } from "react";
+import { use, useState } from "react";
 
 interface CleanerDetail {
   cleaner: Cleaner;
@@ -26,6 +27,7 @@ interface CleanerDetail {
 
 export default function StaffDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const [editing, setEditing] = useState(false);
   const { data, isLoading } = useQuery({ queryKey: ["admin", "cleaner", id], queryFn: () => apiGet<CleanerDetail>(`admin/cleaners/${id}`) });
 
   if (isLoading || !data) return <div className="space-y-4"><PageHeader title="Cleaner" /><LoadingCards /></div>;
@@ -45,7 +47,11 @@ export default function StaffDetailPage({ params }: { params: Promise<{ id: stri
           <p className="text-sm text-muted-foreground">{c.email} · {c.phone} · joined {formatDate(c.joined_at)}</p>
           {c.bio ? <p className="mt-2 max-w-2xl text-sm">{c.bio}</p> : null}
         </div>
+        <Button variant="outline" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit</Button>
       </div>
+
+      <CleanerFormDialog open={editing} onOpenChange={setEditing} cleaner={c} />
+
 
       <div className="grid gap-4 sm:grid-cols-3">
         <StatCard label="Completed jobs" value={c.completed_jobs_count} icon={Briefcase} accent="teal" />

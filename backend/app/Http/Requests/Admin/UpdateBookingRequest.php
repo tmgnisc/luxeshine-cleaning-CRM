@@ -24,6 +24,7 @@ class UpdateBookingRequest extends FormRequest
             'scheduled_date' => ['sometimes', 'date'],
             'start_time' => ['sometimes', 'date_format:H:i'],
             'duration_hours' => ['sometimes', 'numeric', 'min:0.5', 'max:24'],
+            'price_type' => ['sometimes', Rule::in(['hourly', 'fixed', 'estimate', 'tbd'])],
             'total_price' => ['nullable', 'numeric', 'min:0'],
             'customer_notes' => ['nullable', 'string', 'max:2000'],
             'internal_notes' => ['nullable', 'string', 'max:2000'],

@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CitySelect } from "@/components/shared/city-select";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import type { Address } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ import { MapPin, Pencil, Star, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-const EMPTY = { label: "Home", line1: "", line2: "", area: "", city: "Dubai", access_instructions: "" };
+const EMPTY = { label: "Home", line1: "", line2: "", area: "", city: "Auckland", access_instructions: "" };
 
 export default function AddressesPage() {
   const qc = useQueryClient();
@@ -79,7 +80,7 @@ export default function AddressesPage() {
             </div>
             <div className="space-y-1.5"><Label>Address line 1</Label><Input value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></div>
             <div className="space-y-1.5"><Label>Address line 2 (optional)</Label><Input value={form.line2} onChange={(e) => setForm({ ...form, line2: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>City</Label><Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>City</Label><CitySelect value={form.city} onChange={(v) => setForm({ ...form, city: v })} /></div>
             <div className="space-y-1.5"><Label>Access instructions (optional)</Label><Input value={form.access_instructions} onChange={(e) => setForm({ ...form, access_instructions: e.target.value })} /></div>
           </div>
           <DialogFooter>

@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers\Api\V1\Cleaner;
 
+use App\Enums\UserRole;
 use App\Http\Concerns\ApiResponses;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Cleaner\StoreTimeOffRequest;
 use App\Http\Resources\CleanerTimeOffResource;
 use App\Models\Cleaner;
 use App\Models\CleanerTimeOff;
+use App\Models\User;
+use App\Notifications\TimeOffNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 
 class TimeOffController extends Controller
 {
@@ -27,9 +31,15 @@ class TimeOffController extends Controller
     public function store(StoreTimeOffRequest $request): JsonResponse
     {
         $cleaner = $this->cleaner($request);
-        $timeOff = $cleaner->timeOff()->create($request->validated());
+        $timeOff = $cleaner->timeOff()->create([
+            ...$request->validated(),
+            'status' => CleanerTimeOff::STATUS_PENDING,
+        ]);
 
-        return $this->created(new CleanerTimeOffResource($timeOff), 'Time off added.');
+        $timeOff->setRelation('cleaner', $cleaner->loadMissing('user'));
+        $this->notifyAdmins($timeOff);
+
+        return $this->created(new CleanerTimeOffResource($timeOff), 'Time off requested. It is awaiting admin approval.');
     }
 
     public function destroy(Request $request, CleanerTimeOff $timeOff): JsonResponse
@@ -38,9 +48,26 @@ class TimeOffController extends Controller
 
         abort_unless($timeOff->cleaner_id === $cleaner->id, 403, 'This action is unauthorized.');
 
+        // Approved time off can only be removed by an admin; cleaners may withdraw
+        // their own pending or already-resolved requests.
+        abort_if(
+            $timeOff->status === CleanerTimeOff::STATUS_APPROVED,
+            422,
+            'Approved time off can only be cancelled by the office.',
+        );
+
         $timeOff->delete();
 
-        return $this->message('Time off removed.');
+        return $this->message('Time off request withdrawn.');
+    }
+
+    private function notifyAdmins(CleanerTimeOff $timeOff): void
+    {
+        $admins = User::whereIn('role', [UserRole::Admin->value, UserRole::SuperAdmin->value])
+            ->where('is_active', true)
+            ->get();
+
+        Notification::send($admins, new TimeOffNotification($timeOff, 'timeoff_requested'));
     }
 
     private function cleaner(Request $request): Cleaner

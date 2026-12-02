@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { Address, BookingType, Customer, Service } from "@/lib/types";
+import type { Address, BookingType, Customer, PriceType, Service } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CustomerPicker } from "@/components/admin/customer-picker";
 import { formatDate } from "@/lib/format";
@@ -50,6 +50,7 @@ export function BookingFormDialog({
   jobContext,
   initialJobNotes,
   initialType,
+  calendarEventId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -62,6 +63,8 @@ export function BookingFormDialog({
   /** Internal job notes to prefill (e.g. notes saved on an Airbnb stay). */
   initialJobNotes?: string | null;
   initialType?: BookingType;
+  /** When set, the booking is created by converting this Airbnb/iCal stay. */
+  calendarEventId?: number | null;
 }) {
   const qc = useQueryClient();
   const currency = useCurrency();
@@ -78,6 +81,10 @@ export function BookingFormDialog({
   const [notes, setNotes] = useState("");
   const [jobNotes, setJobNotes] = useState("");
   const [bookingType, setBookingType] = useState<BookingType>("work");
+  const [priceType, setPriceType] = useState<PriceType>("hourly");
+  const [customPrice, setCustomPrice] = useState("");
+  const [priceTouched, setPriceTouched] = useState(false);
+  const [allowOverride, setAllowOverride] = useState(false);
   const isQuote = bookingType === "quote";
 
   const services = useQuery({
@@ -155,6 +162,13 @@ export function BookingFormDialog({
     return blendedRate * d;
   }, [duration, sumDefaultHours, sumLineTotals, blendedRate]);
 
+  // Keep the editable price mirrored to the computed figure until an admin edits
+  // it (or chooses the price-on-completion mode, where there is no amount yet).
+  useEffect(() => {
+    if (priceTouched || isQuote || priceType === "tbd") return;
+    setCustomPrice(price > 0 ? String(Math.round(price * 100) / 100) : "");
+  }, [price, priceTouched, priceType, isQuote]);
+
   const eligible = useQuery({
     queryKey: ["admin", "available-cleaners", serviceIds, date, startTime, duration],
     queryFn: () =>
@@ -164,27 +178,36 @@ export function BookingFormDialog({
     enabled: open && serviceIds.length > 0 && !!date && !!startTime && !!duration,
   });
 
-  // Drop any selected cleaner who becomes ineligible as the slot changes.
+  // Drop any selected cleaner who becomes ineligible as the slot changes — unless
+  // the admin has chosen to override eligibility and assign anyway.
   useEffect(() => {
-    if (!eligible.data) return;
+    if (!eligible.data || allowOverride) return;
     const ok = new Set(eligible.data.filter((c) => c.eligible).map((c) => c.id));
     setCleanerIds((ids) => ids.filter((id) => ok.has(id)));
-  }, [eligible.data]);
+  }, [eligible.data, allowOverride]);
 
   const create = useMutation({
-    mutationFn: () =>
-      apiSend("post", "admin/bookings", {
+    mutationFn: () => {
+      const payload = {
         customer_id: Number(customerId),
         service_ids: serviceIds,
         address_id: addressId ? Number(addressId) : null,
         cleaner_ids: cleanerIds,
+        allow_unavailable: allowOverride,
         scheduled_date: date,
         start_time: startTime,
         duration_hours: Number(duration),
         customer_notes: notes || null,
         internal_notes: jobNotes || null,
         booking_type: bookingType,
-      }),
+        price_type: isQuote ? undefined : priceType,
+        total_price: isQuote || priceType === "tbd" || customPrice === "" ? null : Number(customPrice),
+      };
+      // Converting an Airbnb/iCal stay links the new job back to the stay.
+      return calendarEventId
+        ? apiSend("post", `admin/calendar-events/${calendarEventId}/convert`, payload)
+        : apiSend("post", "admin/bookings", payload);
+    },
     onSuccess: () => {
       toast.success(isQuote ? "Quote visit booked." : "Booking created.");
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
@@ -208,6 +231,10 @@ export function BookingFormDialog({
     setNotes("");
     setJobNotes("");
     setBookingType("work");
+    setPriceType("hourly");
+    setCustomPrice("");
+    setPriceTouched(false);
+    setAllowOverride(false);
   };
 
   const toggleService = (id: number) =>
@@ -355,17 +382,58 @@ export function BookingFormDialog({
             </Field>
           </div>
 
-          {selectedServices.length > 0 ? (
+          {selectedServices.length > 0 && isQuote ? (
             <div className="rounded-xl bg-primary/5 px-3 py-2 text-sm">
               {selectedServices.length > 1 ? (
                 <span className="text-muted-foreground">{selectedServices.length} services · {sumDefaultHours}h suggested · </span>
               ) : null}
-              {isQuote ? (
-                <>Quote visit: <span className="font-semibold">free</span> <span className="text-muted-foreground">· job would be about {currency(sumLineTotals)} at standard rates</span></>
-              ) : (
-                <>Estimated total: <span className="font-semibold">{currency(price)}</span></>
-              )}
+              Quote visit: <span className="font-semibold">free</span> <span className="text-muted-foreground">· job would be about {currency(sumLineTotals)} at standard rates</span>
             </div>
+          ) : null}
+
+          {!isQuote ? (
+            <Field label="Pricing">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Pricing mode">
+                {([
+                  { value: "hourly", label: "Hourly", hint: "Rate × hours" },
+                  { value: "fixed", label: "Fixed", hint: "Flat price" },
+                  { value: "estimate", label: "Estimate", hint: "Not final" },
+                  { value: "tbd", label: "On completion", hint: "Price later" },
+                ] as const).map(({ value, label, hint }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={priceType === value}
+                    onClick={() => { setPriceType(value); setPriceTouched(false); }}
+                    className={cn(
+                      "rounded-xl border px-2 py-2 text-left transition-colors",
+                      priceType === value ? "border-primary bg-primary/5" : "hover:bg-muted/50",
+                    )}
+                  >
+                    <span className="block text-sm font-semibold">{label}</span>
+                    <span className="block text-[11px] text-muted-foreground">{hint}</span>
+                  </button>
+                ))}
+              </div>
+              {priceType === "tbd" ? (
+                <p className="mt-2 rounded-xl border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                  No price set now. You&apos;ll enter the final amount when the job is marked complete.
+                </p>
+              ) : (
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground">Total price</span>
+                  <Input
+                    type="number" step="0.01" min="0" className="max-w-[160px]"
+                    value={customPrice}
+                    onChange={(e) => { setCustomPrice(e.target.value); setPriceTouched(true); }}
+                    placeholder={String(Math.round(price * 100) / 100)}
+                  />
+                  {priceType === "estimate" ? <span className="text-xs text-muted-foreground">shown as &quot;estimated&quot;</span> : null}
+                  {priceType === "hourly" && !priceTouched ? <span className="text-xs text-muted-foreground">auto from rate × hours</span> : null}
+                </div>
+              )}
+            </Field>
           ) : null}
 
           <Field label={`${isQuote ? "Who will visit" : "Cleaners"}${cleanerIds.length ? ` (${cleanerIds.length} assigned)` : ""}`}>
@@ -374,26 +442,36 @@ export function BookingFormDialog({
             ) : eligible.isLoading ? (
               <p className="px-1 text-sm text-muted-foreground">Checking availability…</p>
             ) : (
-              <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border p-1">
-                {eligible.data?.map((c) => {
-                  const checked = cleanerIds.includes(c.id);
-                  return (
-                    <label
-                      key={c.id}
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm sm:py-2 transition-colors",
-                        c.eligible ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
-                        checked && "bg-primary/5",
-                      )}
-                    >
-                      <Checkbox checked={checked} disabled={!c.eligible} onCheckedChange={() => c.eligible && toggleCleaner(c.id)} />
-                      <span className="flex-1">{c.name}</span>
-                      <span className="text-xs text-muted-foreground">{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
-                    </label>
-                  );
-                })}
-                {eligible.data?.length === 0 ? <p className="px-2 py-1 text-sm text-muted-foreground">No cleaners found.</p> : null}
-              </div>
+              <>
+                <label className="mb-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Checkbox checked={allowOverride} onCheckedChange={(c) => setAllowOverride(Boolean(c))} />
+                  Assign anyway — ignore working hours / skills / availability checks
+                </label>
+                <div className="max-h-48 space-y-1 overflow-y-auto rounded-xl border p-1">
+                  {eligible.data?.map((c) => {
+                    const checked = cleanerIds.includes(c.id);
+                    const selectable = c.eligible || allowOverride;
+                    return (
+                      <label
+                        key={c.id}
+                        className={cn(
+                          "flex items-center gap-3 rounded-lg px-2.5 py-2.5 text-sm sm:py-2 transition-colors",
+                          selectable ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
+                          checked && "bg-primary/5",
+                        )}
+                      >
+                        <Checkbox checked={checked} disabled={!selectable} onCheckedChange={() => selectable && toggleCleaner(c.id)} />
+                        <span className="flex-1">{c.name}</span>
+                        <span className={cn("text-xs", c.eligible ? "text-muted-foreground" : "text-amber-600")}>{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
+                      </label>
+                    );
+                  })}
+                  {eligible.data?.length === 0 ? <p className="px-2 py-1 text-sm text-muted-foreground">No cleaners found.</p> : null}
+                </div>
+                {!allowOverride && eligible.data && eligible.data.every((c) => !c.eligible) && eligible.data.length > 0 ? (
+                  <p className="mt-1.5 text-xs text-amber-600">No cleaner is eligible for this slot. Tick &quot;Assign anyway&quot; to override.</p>
+                ) : null}
+              </>
             )}
           </Field>
 

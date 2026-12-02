@@ -17,6 +17,7 @@ class SettingSeeder extends Seeder
             ['key' => 'support_phone', 'value' => '+971 4 123 4567', 'type' => 'string'],
             ['key' => 'support_email', 'value' => 'support@dusttodone.test', 'type' => 'string'],
             ['key' => 'office_address', 'value' => 'Office 1203, Business Bay, Dubai, UAE', 'type' => 'string'],
+            ['key' => 'google_review_url', 'value' => '', 'type' => 'string'],
             ['key' => 'currency', 'value' => 'NZD', 'type' => 'string'],
             ['key' => 'booking_lead_time_hours', 'value' => '24', 'type' => 'int'],
             ['key' => 'cancellation_cutoff_hours', 'value' => '12', 'type' => 'int'],

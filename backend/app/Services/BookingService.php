@@ -56,17 +56,18 @@ class BookingService
 
         $address = isset($data['address_id']) ? Address::find($data['address_id']) : null;
         $pricePerHour = $selection['blended_rate'];
-        $overridden = false;
         // Exact sum of line totals at the default duration; scale by the blended
-        // rate only when the admin overrides the duration (avoids cent drift).
-        $total = abs($duration - $selection['default_duration']) < 0.001
+        // rate only when the duration differs (avoids cent drift).
+        $computed = abs($duration - $selection['default_duration']) < 0.001
             ? $selection['default_total']
             : round($pricePerHour * $duration, 2);
 
-        if (! $enforceCustomerRules && isset($data['total_price']) && (float) $data['total_price'] !== $total) {
-            $total = round((float) $data['total_price'], 2);
-            $overridden = true;
-        }
+        // Customers always book at the hourly rate; only staff pick a pricing mode.
+        $priceType = $enforceCustomerRules
+            ? Booking::PRICE_HOURLY
+            : (in_array($data['price_type'] ?? null, Booking::PRICE_TYPES, true) ? $data['price_type'] : Booking::PRICE_HOURLY);
+
+        [$total, $overridden] = $this->resolvePrice($priceType, $computed, $data, $enforceCustomerRules);
 
         // Quote visits are free; the quoted price is agreed afterwards.
         if ($isQuote) {
@@ -74,7 +75,7 @@ class BookingService
             $overridden = true;
         }
 
-        $booking = DB::transaction(function () use ($data, $services, $primary, $date, $startTime, $duration, $address, $pricePerHour, $total, $overridden, $actor, $source, $isQuote) {
+        $booking = DB::transaction(function () use ($data, $services, $primary, $date, $startTime, $duration, $address, $pricePerHour, $total, $overridden, $priceType, $actor, $source, $isQuote) {
             $booking = Booking::create([
                 'reference' => $this->generateReference(),
                 'booking_type' => $isQuote ? Booking::TYPE_QUOTE : Booking::TYPE_WORK,
@@ -90,6 +91,7 @@ class BookingService
                 'price_per_hour' => $pricePerHour,
                 'total_price' => $total,
                 'price_overridden' => $overridden,
+                'price_type' => $priceType,
                 'status' => BookingStatus::Pending,
                 'customer_notes' => $data['customer_notes'] ?? null,
                 'internal_notes' => $data['internal_notes'] ?? null,
@@ -104,10 +106,11 @@ class BookingService
             return $booking;
         });
 
-        // Optional cleaner assignment on admin creation (one or several).
+        // Optional cleaner assignment on admin creation (one or several). Staff
+        // may override eligibility (e.g. assign outside default working hours).
         $cleanerIds = $this->resolveCleanerIds($data);
         if (! $enforceCustomerRules && $cleanerIds !== []) {
-            $this->assignCleaners($booking, $cleanerIds, $actor);
+            $this->assignCleaners($booking, $cleanerIds, $actor, validate: ! ($data['allow_unavailable'] ?? false));
         }
 
         $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
@@ -115,6 +118,33 @@ class BookingService
         $this->notifier->admins($booking, 'admin_new_booking');
 
         return $booking;
+    }
+
+    /**
+     * Resolve the booking total and whether it counts as a manual override for
+     * the chosen pricing mode.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: float, 1: bool} [total, overridden]
+     */
+    private function resolvePrice(string $priceType, float $computed, array $data, bool $enforceCustomerRules): array
+    {
+        $provided = isset($data['total_price']) && $data['total_price'] !== null
+            ? round((float) $data['total_price'], 2)
+            : null;
+
+        return match ($priceType) {
+            // Price is agreed only once the work is done.
+            Booking::PRICE_TBD => [0.0, false],
+            // A flat, customer-specific price the admin sets by hand.
+            Booking::PRICE_FIXED => [$provided ?? $computed, true],
+            // A non-binding figure; flagged as overridden only if typed by hand.
+            Booking::PRICE_ESTIMATE => [$provided ?? $computed, $provided !== null && abs($provided - $computed) >= 0.001],
+            // Hourly: rate x hours, overridable by staff.
+            default => (! $enforceCustomerRules && $provided !== null && abs($provided - $computed) >= 0.001)
+                ? [$provided, true]
+                : [$computed, false],
+        };
     }
 
     /**
@@ -315,7 +345,7 @@ class BookingService
     /**
      * Move a booking through the status machine, writing history and side effects.
      */
-    public function changeStatus(Booking $booking, BookingStatus $to, User $actor, ?string $note = null, ?string $cancellationReason = null): Booking
+    public function changeStatus(Booking $booking, BookingStatus $to, User $actor, ?string $note = null, ?string $cancellationReason = null, ?float $finalPrice = null): Booking
     {
         $from = $booking->status;
 
@@ -337,7 +367,7 @@ class BookingService
             ]);
         }
 
-        DB::transaction(function () use ($booking, $from, $to, $actor, $note, $cancellationReason) {
+        DB::transaction(function () use ($booking, $from, $to, $actor, $note, $cancellationReason, $finalPrice) {
             $attributes = ['status' => $to];
 
             if ($to === BookingStatus::InProgress) {
@@ -346,6 +376,13 @@ class BookingService
 
             if ($to === BookingStatus::Completed) {
                 $attributes['completed_at'] = now();
+
+                // A "price on completion" (TBD) job gets its final amount here.
+                if ($finalPrice !== null) {
+                    $attributes['total_price'] = round($finalPrice, 2);
+                    $attributes['price_overridden'] = true;
+                    $attributes['price_type'] = Booking::PRICE_FIXED;
+                }
             }
 
             if ($to === BookingStatus::Cancelled) {
@@ -444,6 +481,103 @@ class BookingService
         $this->notifier->customer($booking, 'booking_rescheduled');
 
         return $booking->fresh(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
+    }
+
+    /**
+     * Record a customer's reschedule request for admin approval. The booking's
+     * current slot is left untouched until an admin approves the request.
+     */
+    public function requestReschedule(Booking $booking, string $date, string $startTime, ?float $duration, User $actor, ?string $reason = null): Booking
+    {
+        $newDate = Carbon::parse($date);
+        $startTime = $this->normalizeTime($startTime);
+        $duration ??= (float) $booking->duration_hours;
+
+        // Validate the requested slot up front so the customer gets instant feedback.
+        $services = $this->bookingServices($booking);
+        $this->assertDurationWithinCombinedBounds(
+            (float) $services->sum(fn (Service $s) => (float) $s->min_duration_hours),
+            (float) $services->sum(fn (Service $s) => (float) $s->max_duration_hours),
+            $duration,
+        );
+        $this->assertWithinBusinessHours($startTime, $duration);
+        $this->assertCancellationWindow($booking, 'reschedule');
+        $this->assertLeadTime($newDate, $startTime);
+
+        $booking->update([
+            'reschedule_status' => Booking::RESCHEDULE_PENDING,
+            'reschedule_date' => $newDate->toDateString(),
+            'reschedule_start_time' => $startTime,
+            'reschedule_duration_hours' => $duration,
+            'reschedule_reason' => $reason,
+            'reschedule_requested_at' => now(),
+        ]);
+
+        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
+        $this->notifier->customer($booking, 'reschedule_requested');
+        $this->notifier->admins($booking, 'admin_reschedule_requested', [
+            'requested' => $newDate->toDateString().' '.$startTime,
+        ]);
+
+        return $booking->fresh(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
+    }
+
+    /**
+     * Approve a pending reschedule request, applying the requested slot.
+     */
+    public function approveReschedule(Booking $booking, User $actor): Booking
+    {
+        if ($booking->reschedule_status !== Booking::RESCHEDULE_PENDING) {
+            throw ValidationException::withMessages([
+                'reschedule' => ['There is no pending reschedule request on this booking.'],
+            ]);
+        }
+
+        $date = $booking->reschedule_date->toDateString();
+        $startTime = (string) $booking->reschedule_start_time;
+        $duration = (float) $booking->reschedule_duration_hours;
+
+        // Apply it as an admin reschedule (no customer cutoffs re-checked), then
+        // clear the request. reschedule() already notifies the customer.
+        $booking = $this->reschedule($booking, $date, $startTime, $duration, $actor, enforceCustomerRules: false);
+        $booking->update([
+            'reschedule_status' => Booking::RESCHEDULE_NONE,
+            'reschedule_date' => null,
+            'reschedule_start_time' => null,
+            'reschedule_duration_hours' => null,
+            'reschedule_reason' => null,
+            'reschedule_requested_at' => null,
+        ]);
+
+        return $booking->fresh(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
+    }
+
+    /**
+     * Decline a pending reschedule request; the booking keeps its current slot.
+     */
+    public function rejectReschedule(Booking $booking, User $actor, ?string $reason = null): Booking
+    {
+        if ($booking->reschedule_status !== Booking::RESCHEDULE_PENDING) {
+            throw ValidationException::withMessages([
+                'reschedule' => ['There is no pending reschedule request on this booking.'],
+            ]);
+        }
+
+        $booking->update([
+            'reschedule_status' => Booking::RESCHEDULE_REJECTED,
+            'reschedule_date' => null,
+            'reschedule_start_time' => null,
+            'reschedule_duration_hours' => null,
+            'reschedule_reason' => null,
+            'reschedule_requested_at' => null,
+        ]);
+
+        $booking->load(['customer.user', 'service', 'cleaner.user']);
+        $this->notifier->customer($booking, 'reschedule_rejected', [
+            'reason' => $reason ? "Reason: $reason" : '',
+        ]);
+
+        return $booking;
     }
 
     public function cancel(Booking $booking, ?string $reason, User $actor, bool $enforceCustomerRules): Booking

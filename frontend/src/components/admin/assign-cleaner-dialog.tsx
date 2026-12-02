@@ -36,6 +36,7 @@ export function AssignCleanerDialog({
 }) {
   const qc = useQueryClient();
   const [selected, setSelected] = useState<number[]>([]);
+  const [allowOverride, setAllowOverride] = useState(false);
 
   const serviceIds = booking?.services?.length ? booking.services.map((s) => s.id) : booking ? [booking.service_id] : [];
 
@@ -48,6 +49,7 @@ export function AssignCleanerDialog({
         ? [booking.cleaner_id]
         : [];
     setSelected(current);
+    setAllowOverride(false);
   }, [open, booking]);
 
   const { data, isLoading } = useQuery({
@@ -69,7 +71,7 @@ export function AssignCleanerDialog({
   const toggle = (id: number) => setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   const assign = useMutation({
-    mutationFn: () => apiSend("patch", `admin/bookings/${booking!.id}/assign`, { cleaner_ids: selected }),
+    mutationFn: () => apiSend("patch", `admin/bookings/${booking!.id}/assign`, { cleaner_ids: selected, allow_unavailable: allowOverride }),
     onSuccess: () => {
       toast.success("Assignment updated.");
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
@@ -89,6 +91,11 @@ export function AssignCleanerDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Checkbox checked={allowOverride} onCheckedChange={(c) => setAllowOverride(Boolean(c))} />
+          Assign anyway — ignore working hours / skills / availability checks
+        </label>
+
         <div className="max-h-80 space-y-1 overflow-y-auto rounded-xl border p-1">
           {isLoading ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Checking availability…</p>
@@ -97,19 +104,20 @@ export function AssignCleanerDialog({
           ) : (
             data?.map((c) => {
               const checked = selected.includes(c.id);
+              const selectable = c.eligible || allowOverride;
               return (
                 <label
                   key={c.id}
                   className={cn(
                     "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors",
-                    c.eligible ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
+                    selectable ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
                     checked && "bg-primary/5",
                   )}
                   title={c.reasons.join(" ")}
                 >
-                  <Checkbox checked={checked} disabled={!c.eligible} onCheckedChange={() => c.eligible && toggle(c.id)} />
+                  <Checkbox checked={checked} disabled={!selectable} onCheckedChange={() => selectable && toggle(c.id)} />
                   <span className="flex-1 font-medium">{c.name}</span>
-                  <span className="text-xs text-muted-foreground">{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
+                  <span className={cn("text-xs", c.eligible ? "text-muted-foreground" : "text-amber-600")}>{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
                 </label>
               );
             })

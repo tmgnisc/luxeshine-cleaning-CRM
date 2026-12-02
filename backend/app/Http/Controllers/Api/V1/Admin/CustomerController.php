@@ -21,6 +21,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class CustomerController extends Controller
@@ -77,8 +78,19 @@ class CustomerController extends Controller
     {
         $data = $request->validated();
 
-        $customer = DB::transaction(function () use ($data): Customer {
-            $user = User::create([
+        $existingUser = User::where('email', $data['email'])->first();
+
+        if ($existingUser !== null && $existingUser->role !== UserRole::Customer) {
+            throw ValidationException::withMessages([
+                'email' => ['This email already belongs to a staff or admin account and cannot be used for a customer.'],
+            ]);
+        }
+
+        $customer = DB::transaction(function () use ($data, $existingUser): Customer {
+            // Reuse the existing login when this email already has a customer
+            // account (a second office/house for the same person); otherwise
+            // create a fresh login. The login identity stays 1 per email.
+            $user = $existingUser ?? User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
                 'phone' => $data['phone'] ?? null,
@@ -109,7 +121,8 @@ class CustomerController extends Controller
             return $customer;
         });
 
-        if ($request->boolean('send_invite')) {
+        // Only invite a brand-new login; a reused account already has credentials.
+        if ($request->boolean('send_invite') && $existingUser === null) {
             $this->accounts->sendInvite($customer->user, 'customer');
         }
 

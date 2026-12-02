@@ -30,7 +30,9 @@ class StoreBookingRequest extends FormRequest
             'scheduled_date' => ['required', 'date'],
             'start_time' => ['required', 'date_format:H:i'],
             'duration_hours' => ['required', 'numeric', 'min:0.5', 'max:24'],
+            'price_type' => ['sometimes', Rule::in(['hourly', 'fixed', 'estimate', 'tbd'])],
             'total_price' => ['nullable', 'numeric', 'min:0'],
+            'allow_unavailable' => ['sometimes', 'boolean'],
             'customer_notes' => ['nullable', 'string', 'max:2000'],
             'internal_notes' => ['nullable', 'string', 'max:2000'],
         ];

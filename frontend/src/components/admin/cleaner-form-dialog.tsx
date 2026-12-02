@@ -9,34 +9,53 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
-import type { Service } from "@/lib/types";
+import type { Cleaner, Service } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-export function CleanerFormDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+const EMPTY = { name: "", email: "", phone: "", bio: "", send_invite: true };
+
+export function CleanerFormDialog({ open, onOpenChange, cleaner }: { open: boolean; onOpenChange: (o: boolean) => void; cleaner?: Cleaner | null }) {
   const qc = useQueryClient();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", bio: "", send_invite: true });
+  const isEdit = Boolean(cleaner);
+  const [form, setForm] = useState(EMPTY);
   const [skills, setSkills] = useState<number[]>([]);
 
   const services = useQuery({ queryKey: ["admin", "services", "all"], queryFn: () => apiGet<Service[]>("admin/services", { params: { per_page: 100 } }), enabled: open });
 
-  const create = useMutation({
-    mutationFn: () => apiSend("post", "admin/cleaners", { ...form, skills }),
-    onSuccess: () => {
-      toast.success("Cleaner created.");
-      qc.invalidateQueries({ queryKey: ["admin", "cleaners"] });
-      onOpenChange(false);
-      setForm({ name: "", email: "", phone: "", bio: "", send_invite: true });
+  // Load the edited cleaner's values when the dialog opens.
+  useEffect(() => {
+    if (!open) return;
+    if (cleaner) {
+      setForm({ name: cleaner.name, email: cleaner.email, phone: cleaner.phone ?? "", bio: cleaner.bio ?? "", send_invite: false });
+      setSkills((cleaner.skills ?? []).map((s) => s.id));
+    } else {
+      setForm(EMPTY);
       setSkills([]);
+    }
+  }, [open, cleaner]);
+
+  const save = useMutation({
+    mutationFn: () => {
+      const payload = { name: form.name, email: form.email, phone: form.phone, bio: form.bio, skills };
+      return isEdit
+        ? apiSend("put", `admin/cleaners/${cleaner!.id}`, payload)
+        : apiSend("post", "admin/cleaners", { ...payload, send_invite: form.send_invite });
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not create cleaner."),
+    onSuccess: () => {
+      toast.success(isEdit ? "Cleaner updated." : "Cleaner created.");
+      qc.invalidateQueries({ queryKey: ["admin", "cleaners"] });
+      if (isEdit) qc.invalidateQueries({ queryKey: ["admin", "cleaner", cleaner!.id] });
+      onOpenChange(false);
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not save cleaner."),
   });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader><DialogTitle>Add cleaner</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{isEdit ? "Edit cleaner" : "Add cleaner"}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div className="space-y-1.5"><Label>Full name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
           <div className="grid grid-cols-2 gap-3">
@@ -58,14 +77,16 @@ export function CleanerFormDialog({ open, onOpenChange }: { open: boolean; onOpe
               ))}
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={form.send_invite} onCheckedChange={(c) => setForm({ ...form, send_invite: Boolean(c) })} />
-            Send invite email to set password
-          </label>
+          {!isEdit ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={form.send_invite} onCheckedChange={(c) => setForm({ ...form, send_invite: Boolean(c) })} />
+              Send invite email to set password
+            </label>
+          ) : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={() => create.mutate()} disabled={create.isPending || !form.name || !form.email}>Create cleaner</Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || !form.name || !form.email}>{isEdit ? "Save changes" : "Create cleaner"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

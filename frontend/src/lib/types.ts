@@ -33,6 +33,7 @@ export interface PublicSettings {
   support_phone: string | null;
   support_email: string | null;
   office_address: string | null;
+  google_review_url: string | null;
   currency: string;
   business_open_time: string | null;
   business_close_time: string | null;
@@ -83,6 +84,23 @@ export interface Address {
 
 export type BookingType = "work" | "quote";
 
+export type PriceType = "hourly" | "fixed" | "estimate" | "tbd";
+
+export type RescheduleStatus = "none" | "pending" | "approved" | "rejected";
+
+export interface CleanerSummary {
+  id: number;
+  name: string | null;
+  phone: string | null;
+  avatar_url?: string | null;
+  bio?: string | null;
+  rating_avg?: number;
+  rating_count?: number;
+  completed_jobs_count?: number;
+  skills?: Array<{ id: number; name: string }> | null;
+  reviews?: Array<{ id: number; rating: number; comment: string; author: string | null; created_at: string | null }> | null;
+}
+
 export interface Booking {
   id: number;
   reference: string;
@@ -96,10 +114,18 @@ export interface Booking {
   price_per_hour: number;
   total_price: number;
   price_overridden: boolean;
+  price_type?: PriceType;
   is_paid: boolean;
   paid_at: string | null;
   customer_notes: string | null;
   internal_notes?: string | null;
+  job_notes?: string | null;
+  reschedule_status?: RescheduleStatus;
+  reschedule_date?: string | null;
+  reschedule_start_time?: string | null;
+  reschedule_duration_hours?: number | null;
+  reschedule_reason?: string | null;
+  reschedule_requested_at?: string | null;
   cancellation_reason: string | null;
   cancelled_at: string | null;
   started_at: string | null;
@@ -112,7 +138,7 @@ export interface Booking {
   customer?: { id: number; name: string; phone: string | null; email: string };
   service?: { id: number; name: string; slug: string };
   services?: { id: number; name: string; slug: string; duration_hours: number; price_per_hour: number; line_total: number }[];
-  cleaner?: { id: number; name: string; phone: string | null } | null;
+  cleaner?: CleanerSummary | null;
   cleaners?: { id: number; name: string; phone: string | null }[];
   address?: Address;
   review?: Review | null;
@@ -160,11 +186,17 @@ export interface WorkingHour {
   is_off: boolean;
 }
 
+export type TimeOffStatus = "pending" | "approved" | "rejected" | "cancelled";
+
 export interface TimeOff {
   id: number;
   start_date: string;
   end_date: string;
   reason: string | null;
+  status?: TimeOffStatus;
+  reviewed_at?: string | null;
+  cleaner_id?: number;
+  cleaner?: { id: number; name: string | null } | null;
 }
 
 export type CustomerEntityType = "individual" | "company";
@@ -264,6 +296,7 @@ export interface CalendarEvent {
   location: string | null;
   status: "reserved" | "blocked" | null;
   notes?: string | null;
+  converted_booking_id?: number | null;
   starts_on: string | null;
   ends_on: string | null;
   is_checkin?: boolean;

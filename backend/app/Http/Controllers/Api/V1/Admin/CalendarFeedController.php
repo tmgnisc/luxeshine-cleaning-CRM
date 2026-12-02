@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Enums\BookingSource;
 use App\Http\Concerns\ApiResponses;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\BookingResource;
 use App\Http\Resources\CalendarFeedResource;
 use App\Models\CalendarEvent;
 use App\Models\CalendarFeed;
 use App\Services\ActivityLogger;
+use App\Services\BookingService;
 use App\Services\IcalSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -94,6 +97,46 @@ class CalendarFeedController extends Controller
         $this->activity->log('calendar_event.notes_updated', $calendarEvent);
 
         return $this->ok(['id' => $calendarEvent->id, 'notes' => $calendarEvent->notes], 'Notes saved.');
+    }
+
+    /**
+     * Turn an Airbnb/iCal stay into a real cleaning job. Calendar events only
+     * carry dates, so the office supplies the service(s), time and (optionally)
+     * cleaner(s); the customer defaults to the feed's linked customer.
+     */
+    public function convertEventToJob(Request $request, CalendarEvent $calendarEvent, BookingService $bookings): JsonResponse
+    {
+        if ($calendarEvent->converted_booking_id !== null) {
+            return $this->message('This stay has already been converted into a job.', 422);
+        }
+
+        $calendarEvent->loadMissing('feed');
+
+        $data = $request->validate([
+            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')],
+            'service_ids' => ['required', 'array', 'min:1'],
+            'service_ids.*' => ['integer', Rule::exists('services', 'id')],
+            'address_id' => ['nullable', 'integer', Rule::exists('addresses', 'id')],
+            'scheduled_date' => ['required', 'date'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'duration_hours' => ['required', 'numeric', 'min:0.5', 'max:24'],
+            'price_type' => ['sometimes', Rule::in(['hourly', 'fixed', 'estimate', 'tbd'])],
+            'total_price' => ['nullable', 'numeric', 'min:0'],
+            'cleaner_ids' => ['nullable', 'array'],
+            'cleaner_ids.*' => ['integer', Rule::exists('cleaners', 'id')],
+            'allow_unavailable' => ['sometimes', 'boolean'],
+            'internal_notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        // Carry the stay's own notes through to the job when the office didn't add any.
+        $data['internal_notes'] ??= trim(($calendarEvent->summary ? $calendarEvent->summary.' — ' : '').($calendarEvent->notes ?? '')) ?: null;
+
+        $booking = $bookings->create($data, $request->user(), BookingSource::Admin, enforceCustomerRules: false);
+
+        $calendarEvent->update(['converted_booking_id' => $booking->id]);
+        $this->activity->log('calendar_event.converted', $calendarEvent, ['booking_id' => $booking->id, 'reference' => $booking->reference]);
+
+        return $this->created(new BookingResource($booking), 'Stay converted into a job.');
     }
 
     /**

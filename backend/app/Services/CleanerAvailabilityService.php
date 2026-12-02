@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Enums\VerificationStatus;
 use App\Models\Booking;
 use App\Models\Cleaner;
+use App\Models\CleanerTimeOff;
 use App\Models\Service;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -210,8 +211,11 @@ class CleanerAvailabilityService
             ? $cleaner->timeOff
             : $cleaner->timeOff()->get();
 
+        // Only approved time off blocks availability; pending/rejected/cancelled does not.
         return $collection->contains(
-            fn ($off) => $off->start_date->toDateString() <= $day && $off->end_date->toDateString() >= $day
+            fn ($off) => $off->status === CleanerTimeOff::STATUS_APPROVED
+                && $off->start_date->toDateString() <= $day
+                && $off->end_date->toDateString() >= $day
         );
     }
 

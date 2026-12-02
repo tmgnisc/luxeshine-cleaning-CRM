@@ -3,16 +3,25 @@
 import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
 import { useCurrency } from "@/hooks/use-settings";
-import { apiGet, apiSend } from "@/lib/api";
+import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
-import type { Booking, Invoice } from "@/lib/types";
-import { ArrowRightLeft, FileText } from "lucide-react";
+import type { Booking, Invoice, PriceType } from "@/lib/types";
+import { ArrowRightLeft, CalendarClock, Check, FileText, X } from "lucide-react";
 import { QuoteTag } from "@/components/admin/booking-month-calendar";
 import { NotesEditor, saveJobNotes } from "@/components/admin/notes-editor";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { toast } from "sonner";
+
+const PRICE_TYPE_LABEL: Record<PriceType, string> = {
+  hourly: "",
+  fixed: " (fixed)",
+  estimate: " (estimated)",
+  tbd: "",
+};
 
 export function BookingDetailSheet({
   bookingId,
@@ -50,6 +59,24 @@ export function BookingDetailSheet({
       qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
     },
     onError: () => toast.error("Could not change the booking type."),
+  });
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin", "booking", bookingId] });
+    qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+    qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
+  };
+
+  const resolveReschedule = useMutation({
+    mutationFn: (action: "approve" | "reject") => apiSend("patch", `admin/bookings/${bookingId}/reschedule/${action}`),
+    onSuccess: (_r, action) => { toast.success(action === "approve" ? "Reschedule approved." : "Reschedule declined."); invalidate(); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update the request."),
+  });
+
+  const setPrice = useMutation({
+    mutationFn: (amount: number) => apiSend("patch", `admin/bookings/${bookingId}`, { total_price: amount }),
+    onSuccess: () => { toast.success("Final price saved."); invalidate(); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not save the price."),
   });
 
   return (
@@ -93,11 +120,30 @@ export function BookingDetailSheet({
                 ? [booking.address_snapshot.line1, booking.address_snapshot.line2, booking.address_snapshot.area, booking.address_snapshot.city].filter(Boolean).join(", ")
                 : "—"}
             />
+            {booking.reschedule_status === "pending" ? (
+              <div className="space-y-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-900 dark:text-amber-200"><CalendarClock className="h-4 w-4" />Reschedule requested</p>
+                <p className="text-sm text-amber-900/90 dark:text-amber-200/90">
+                  Customer wants {booking.reschedule_date ? formatDate(booking.reschedule_date) : ""}
+                  {booking.reschedule_start_time ? ` at ${formatTime(booking.reschedule_start_time)}` : ""}
+                  {booking.reschedule_reason ? ` — “${booking.reschedule_reason}”` : ""}.
+                </p>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={resolveReschedule.isPending} onClick={() => resolveReschedule.mutate("approve")}><Check className="h-3.5 w-3.5" /> Approve</Button>
+                  <Button size="sm" variant="outline" disabled={resolveReschedule.isPending} onClick={() => resolveReschedule.mutate("reject")}><X className="h-3.5 w-3.5" /> Decline</Button>
+                </div>
+              </div>
+            ) : null}
             <Row label="Duration" value={`${booking.duration_hours} h`} />
             <Row
               label="Total"
-              value={`${currency(booking.total_price)}${booking.price_overridden ? " (overridden)" : ""}`}
+              value={booking.price_type === "tbd" && booking.total_price === 0
+                ? "To be set on completion"
+                : `${currency(booking.total_price)}${PRICE_TYPE_LABEL[booking.price_type ?? "hourly"]}${booking.price_overridden && booking.price_type === "hourly" ? " (overridden)" : ""}`}
             />
+            {booking.price_type === "tbd" ? (
+              <FinalPriceEditor current={booking.total_price} pending={setPrice.isPending} onSave={(amt) => setPrice.mutate(amt)} currency={currency} />
+            ) : null}
             <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2">
               <span className="text-muted-foreground">Payment</span>
               <Button size="sm" variant={booking.is_paid ? "default" : "outline"} onClick={() => paid.mutate()}>
@@ -142,6 +188,20 @@ export function BookingDetailSheet({
         ) : null}
       </SheetContent>
     </Sheet>
+  );
+}
+
+function FinalPriceEditor({ current, pending, onSave, currency }: { current: number; pending: boolean; onSave: (amount: number) => void; currency: (n: number) => string }) {
+  const [amount, setAmount] = useState(current > 0 ? String(current) : "");
+  return (
+    <div className="space-y-1.5 rounded-xl border border-dashed px-3 py-2">
+      <p className="text-xs font-medium text-muted-foreground">Price on completion — set the agreed amount</p>
+      <div className="flex items-center gap-2">
+        <Input type="number" step="0.01" min="0" className="max-w-[160px]" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+        <Button size="sm" disabled={pending || amount === ""} onClick={() => onSave(Number(amount))}>Save price</Button>
+        {current > 0 ? <span className="text-xs text-muted-foreground">now {currency(current)}</span> : null}
+      </div>
+    </div>
   );
 }
 

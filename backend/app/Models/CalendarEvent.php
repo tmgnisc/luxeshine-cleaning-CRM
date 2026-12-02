@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'calendar_feed_id', 'uid', 'summary', 'description', 'location',
-    'starts_on', 'ends_on', 'status', 'notes',
+    'starts_on', 'ends_on', 'status', 'notes', 'converted_booking_id',
 ])]
 class CalendarEvent extends Model
 {
@@ -23,5 +23,10 @@ class CalendarEvent extends Model
     public function feed(): BelongsTo
     {
         return $this->belongsTo(CalendarFeed::class, 'calendar_feed_id');
+    }
+
+    public function convertedBooking(): BelongsTo
+    {
+        return $this->belongsTo(Booking::class, 'converted_booking_id');
     }
 }

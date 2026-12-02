@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { CitySelect } from "@/components/shared/city-select";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { Address, Customer, CustomerEntityType } from "@/lib/types";
@@ -112,7 +113,7 @@ function AddressInputs({ value, onChange, showAccess }: { value: AddressFields; 
       <div className="space-y-1.5 sm:col-span-2"><Label>Address line 1</Label><Input value={value.line1} onChange={(e) => set("line1", e.target.value)} placeholder="Street address" /></div>
       <div className="space-y-1.5 sm:col-span-2"><Label>Address line 2</Label><Input value={value.line2} onChange={(e) => set("line2", e.target.value)} placeholder="Apartment, unit (optional)" /></div>
       <div className="space-y-1.5"><Label>Area / suburb</Label><Input value={value.area} onChange={(e) => set("area", e.target.value)} /></div>
-      <div className="space-y-1.5"><Label>City / town</Label><Input value={value.city} onChange={(e) => set("city", e.target.value)} /></div>
+      <div className="space-y-1.5"><Label>City / town</Label><CitySelect value={value.city} onChange={(v) => set("city", v)} /></div>
       {showAccess ? (
         <div className="space-y-1.5 sm:col-span-2"><Label>Access instructions</Label><Textarea rows={2} value={value.access_instructions} onChange={(e) => set("access_instructions", e.target.value)} placeholder="Gate code, parking, pets… (optional)" /></div>
       ) : null}

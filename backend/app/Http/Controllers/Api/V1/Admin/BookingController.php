@@ -74,8 +74,14 @@ class BookingController extends Controller
         }
 
         $becomesWork = ($data['booking_type'] ?? null) === Booking::TYPE_WORK && $booking->booking_type === Booking::TYPE_QUOTE;
+        $newPriceType = in_array($data['price_type'] ?? null, Booking::PRICE_TYPES, true) ? $data['price_type'] : null;
 
-        if (array_key_exists('total_price', $data) && $data['total_price'] !== null) {
+        if ($newPriceType === Booking::PRICE_TBD) {
+            // Price-on-completion: clear any amount until the job is finished.
+            $data['total_price'] = 0;
+            $data['price_overridden'] = false;
+        } elseif (array_key_exists('total_price', $data) && $data['total_price'] !== null) {
+            $data['total_price'] = round((float) $data['total_price'], 2);
             $data['price_overridden'] = true;
         } elseif ($becomesWork) {
             // Converting a quote visit into the actual job: price it from its services.
@@ -102,6 +108,7 @@ class BookingController extends Controller
             $request->user(),
             $request->input('note'),
             $request->input('cancellation_reason'),
+            $request->filled('total_price') ? (float) $request->input('total_price') : null,
         );
 
         $this->activity->log('booking.status_changed', $booking, ['status' => $booking->status->value]);
@@ -111,10 +118,12 @@ class BookingController extends Controller
 
     public function assign(AssignCleanerRequest $request, Booking $booking): JsonResponse
     {
+        $validate = ! $request->boolean('allow_unavailable');
+
         if ($request->has('cleaner_ids')) {
             $ids = array_map('intval', (array) $request->input('cleaner_ids', []));
-            $booking = $this->bookings->assignCleaners($booking, $ids, $request->user());
-            $this->activity->log('booking.assigned', $booking, ['cleaner_ids' => $ids]);
+            $booking = $this->bookings->assignCleaners($booking, $ids, $request->user(), $validate);
+            $this->activity->log('booking.assigned', $booking, ['cleaner_ids' => $ids, 'override' => ! $validate]);
 
             $message = $ids === [] ? 'Cleaners unassigned.' : count($ids).' cleaner(s) assigned.';
 
@@ -122,10 +131,27 @@ class BookingController extends Controller
         }
 
         $cleanerId = $request->input('cleaner_id') !== null ? (int) $request->input('cleaner_id') : null;
-        $booking = $this->bookings->assignCleaner($booking, $cleanerId, $request->user());
-        $this->activity->log('booking.assigned', $booking, ['cleaner_id' => $cleanerId]);
+        $booking = $this->bookings->assignCleaner($booking, $cleanerId, $request->user(), $validate);
+        $this->activity->log('booking.assigned', $booking, ['cleaner_id' => $cleanerId, 'override' => ! $validate]);
 
         return $this->ok(new BookingResource($booking), $cleanerId ? 'Cleaner assigned.' : 'Cleaner unassigned.');
+    }
+
+    public function approveReschedule(Booking $booking, Request $request): JsonResponse
+    {
+        $booking = $this->bookings->approveReschedule($booking, $request->user());
+        $this->activity->log('booking.reschedule_approved', $booking);
+
+        return $this->ok(new BookingResource($booking), 'Reschedule approved.');
+    }
+
+    public function rejectReschedule(Booking $booking, Request $request): JsonResponse
+    {
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
+        $booking = $this->bookings->rejectReschedule($booking, $request->user(), $validated['reason'] ?? null);
+        $this->activity->log('booking.reschedule_rejected', $booking);
+
+        return $this->ok(new BookingResource($booking->load(['customer.user', 'service', 'cleaner.user'])), 'Reschedule declined.');
     }
 
     public function paid(Request $request, Booking $booking): JsonResponse

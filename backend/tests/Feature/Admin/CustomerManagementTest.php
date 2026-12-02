@@ -182,4 +182,47 @@ class CustomerManagementTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.additional_phones', []);
     }
+
+    public function test_two_customer_profiles_can_reuse_the_same_login_email(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $firstId = $this->actingAs($admin)
+            ->postJson('/api/v1/admin/customers', [
+                'name' => 'Downtown Office',
+                'email' => 'owner@acme.test',
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $secondId = $this->actingAs($admin)
+            ->postJson('/api/v1/admin/customers', [
+                'name' => 'Warehouse Site',
+                'email' => 'owner@acme.test',
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->assertNotSame($firstId, $secondId);
+
+        // Both profiles exist but share a single login (one users row).
+        $this->assertSame(1, User::where('email', 'owner@acme.test')->count());
+        $first = Customer::findOrFail($firstId);
+        $second = Customer::findOrFail($secondId);
+        $this->assertSame($first->user_id, $second->user_id);
+    }
+
+    public function test_a_customer_email_cannot_collide_with_a_non_customer_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->cleaner()->create(['email' => 'staff@acme.test']);
+
+        $this->actingAs($admin)
+            ->postJson('/api/v1/admin/customers', [
+                'name' => 'Imposter',
+                'email' => 'staff@acme.test',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+    }
 }

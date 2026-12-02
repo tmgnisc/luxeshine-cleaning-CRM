@@ -20,6 +20,7 @@ class RescheduleBookingRequest extends FormRequest
             'scheduled_date' => ['required', 'date', 'after_or_equal:today'],
             'start_time' => ['required', 'date_format:H:i'],
             'duration_hours' => ['nullable', 'numeric', 'min:0.5', 'max:24'],
+            'reason' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

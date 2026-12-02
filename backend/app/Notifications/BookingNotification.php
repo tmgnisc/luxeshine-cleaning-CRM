@@ -91,6 +91,18 @@ class BookingNotification extends Notification implements ShouldQueue
             'booking_rescheduled' => ["Your booking $ref has been rescheduled", [
                 "Your $service booking is now scheduled for $date at $time.",
             ], $customerLink],
+            'reschedule_requested' => ["Reschedule request received for $ref", [
+                "We've received your request to reschedule booking $ref.",
+                'It is now awaiting approval — we will email you once it is confirmed.',
+            ], $customerLink],
+            'reschedule_rejected' => ["Your reschedule request for $ref was declined", [
+                "We were unable to move booking $ref to the requested time, so it stays on $date at $time.",
+                $this->context['reason'] ?? '',
+            ], $customerLink],
+            'admin_reschedule_requested' => ["Reschedule requested by customer: $ref", [
+                "A customer has asked to reschedule booking $ref.",
+                isset($this->context['requested']) ? "Requested new slot: {$this->context['requested']}." : '',
+            ], $adminLink],
             'booking_cancelled' => ["Your booking $ref has been cancelled", [
                 "Your $service booking for $date has been cancelled.",
                 $this->context['reason'] ?? '',

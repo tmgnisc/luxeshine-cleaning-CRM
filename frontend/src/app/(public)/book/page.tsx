@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { CitySelect } from "@/components/shared/city-select";
 import { usePublicSettings } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatCurrency, formatDate, formatTime } from "@/lib/format";
@@ -18,7 +19,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-const STEPS = ["Services", "Duration", "Date & time", "Address", "Notes", "Confirm"];
+const STEPS = ["Services", "Date & time", "Address", "Notes", "Confirm"];
 const STORE_KEY = "dtd_booking_wizard";
 
 function Wizard() {
@@ -46,10 +47,6 @@ function Wizard() {
   const sumDefaultHours = useMemo(() => selectedServices.reduce((t, s) => t + s.default_duration_hours, 0), [selectedServices]);
   const sumLineTotals = useMemo(() => selectedServices.reduce((t, s) => t + s.price_per_hour * s.default_duration_hours, 0), [selectedServices]);
   const blendedRate = sumDefaultHours > 0 ? sumLineTotals / sumDefaultHours : 0;
-  const combined = useMemo(() => ({
-    min: selectedServices.reduce((t, s) => t + s.min_duration_hours, 0),
-    max: selectedServices.reduce((t, s) => t + s.max_duration_hours, 0),
-  }), [selectedServices]);
 
   // Restore persisted wizard state (e.g. after signing in).
   useEffect(() => {
@@ -88,13 +85,13 @@ function Wizard() {
   const availability = useQuery({
     queryKey: ["public", "availability", serviceIds, date, duration],
     queryFn: () => apiGet<{ slots: AvailabilitySlot[] }>("public/availability", { params: { service_ids: serviceIds, date, duration } }),
-    enabled: serviceIds.length > 0 && !!date && step === 2,
+    enabled: serviceIds.length > 0 && !!date && step === 1,
   });
 
   const addresses = useQuery({
     queryKey: ["customer", "addresses"],
     queryFn: () => apiGet<Address[]>("customer/addresses"),
-    enabled: !!user && user.role === "customer" && step === 3,
+    enabled: !!user && user.role === "customer" && step === 2,
   });
 
   const create = useMutation({
@@ -127,7 +124,6 @@ function Wizard() {
         <Card className="mt-6 rounded-2xl text-left"><CardContent className="space-y-2 p-5 text-sm">
           <Row label="Services" value={serviceNames} />
           <Row label="When" value={`${formatDate(date)} at ${formatTime(time)}`} />
-          <Row label="Duration" value={`${duration} hours`} />
           <Row label="Total" value={formatCurrency(price, currency)} />
         </CardContent></Card>
         <div className="mt-6 flex justify-center gap-3">
@@ -178,33 +174,14 @@ function Wizard() {
               })}
               {selectedServices.length > 0 ? (
                 <div className="rounded-xl bg-primary/5 p-3 text-sm text-muted-foreground">
-                  {selectedServices.length} selected · suggested {sumDefaultHours}h · <span className="font-semibold text-foreground">{formatCurrency(sumLineTotals, currency)}</span>
+                  {selectedServices.length} selected · estimated <span className="font-semibold text-foreground">{formatCurrency(sumLineTotals, currency)}</span>
                 </div>
               ) : null}
             </div>
           )}
 
-          {/* Step 2: duration */}
-          {step === 1 && selectedServices.length > 0 && (
-            <div className="space-y-4">
-              <Label>How many hours do you need?</Label>
-              <div className="flex flex-wrap gap-2">
-                {durationOptions(combined.min, combined.max).map((h) => (
-                  <button key={h} onClick={() => { setDuration(h); setDurationTouched(true); }}
-                    className={cn("rounded-xl border px-4 py-2 text-sm font-medium", duration === h ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
-                    {h}h
-                  </button>
-                ))}
-              </div>
-              <div className="rounded-xl bg-primary/5 p-4 text-center">
-                <p className="text-sm text-muted-foreground">Estimated price</p>
-                <p className="text-2xl font-semibold text-primary">{formatCurrency(price, currency)}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Step 3: date & time */}
-          {step === 2 && (
+          {/* Step 2: date & time */}
+          {step === 1 && (
             <div className="space-y-4">
               <div className="space-y-1.5"><Label>Date</Label><Input type="date" min={today} value={date} onChange={(e) => { setDate(e.target.value); setTime(""); }} /></div>
               {date ? (
@@ -229,8 +206,8 @@ function Wizard() {
             </div>
           )}
 
-          {/* Step 4: address */}
-          {step === 3 && (
+          {/* Step 3: address */}
+          {step === 2 && (
             !user || user.role !== "customer" ? (
               <div className="space-y-4 text-center">
                 <p className="text-sm text-muted-foreground">Please sign in or create an account to complete your booking. Your selection will be saved.</p>
@@ -244,20 +221,19 @@ function Wizard() {
             )
           )}
 
-          {/* Step 5: notes */}
-          {step === 4 && (
+          {/* Step 4: notes */}
+          {step === 3 && (
             <div className="space-y-2">
               <Label>Anything we should know? (optional)</Label>
               <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Access instructions, pets, parking…" />
             </div>
           )}
 
-          {/* Step 6: confirm */}
-          {step === 5 && (
+          {/* Step 5: confirm */}
+          {step === 4 && (
             <div className="space-y-2 text-sm">
               <Row label="Services" value={serviceNames} />
               <Row label="Date & time" value={`${formatDate(date)} at ${formatTime(time)}`} />
-              <Row label="Duration" value={`${duration} hours`} />
               <Row label="Address" value={addresses.data?.find((a) => a.id === addressId)?.label ?? "Selected address"} />
               <div className="mt-3 flex items-center justify-between rounded-xl bg-primary/5 p-4">
                 <span className="font-medium">Total</span><span className="text-xl font-semibold text-primary">{formatCurrency(price, currency)}</span>
@@ -270,7 +246,7 @@ function Wizard() {
       {/* Nav */}
       <div className="mt-5 flex justify-between">
         <Button variant="outline" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Back</Button>
-        {step < 5 ? (
+        {step < 4 ? (
           <Button disabled={!canAdvance(step, { services: serviceIds.length, date, time, user: !!user && user.role === "customer", addressId })} onClick={() => setStep((s) => s + 1)}>Continue</Button>
         ) : (
           <Button disabled={create.isPending || !addressId} onClick={() => create.mutate()}>
@@ -284,22 +260,14 @@ function Wizard() {
 
 function canAdvance(step: number, s: { services: number; date: string; time: string; user: boolean; addressId: number | null }): boolean {
   if (step === 0) return s.services > 0;
-  if (step === 2) return !!s.date && !!s.time;
-  if (step === 3) return s.user && !!s.addressId;
+  if (step === 1) return !!s.date && !!s.time;
+  if (step === 2) return s.user && !!s.addressId;
   return true;
-}
-
-function durationOptions(min: number, max: number): number[] {
-  const out: number[] = [];
-  const lo = Math.max(1, Math.ceil(min));
-  const hi = Math.max(lo, Math.floor(max));
-  for (let h = lo; h <= hi; h++) out.push(h);
-  return out;
 }
 
 function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Address[]; value: number | null; onChange: (id: number) => void; onAdded: () => void }) {
   const [adding, setAdding] = useState(addresses.length === 0);
-  const [form, setForm] = useState({ label: "Home", line1: "", area: "", city: "Dubai" });
+  const [form, setForm] = useState({ label: "Home", line1: "", area: "", city: "Auckland" });
   const save = useMutation({
     mutationFn: () => apiSend<Address>("post", "customer/addresses", form),
     onSuccess: (addr) => { toast.success("Address saved."); onAdded(); onChange(addr.id); setAdding(false); },
@@ -323,7 +291,7 @@ function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Addre
             <div className="space-y-1.5"><Label>Area</Label><Input value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} /></div>
           </div>
           <div className="space-y-1.5"><Label>Address line</Label><Input value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label>City</Label><Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} /></div>
+          <div className="space-y-1.5"><Label>City</Label><CitySelect value={form.city} onChange={(v) => setForm({ ...form, city: v })} /></div>
           <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending || !form.line1 || !form.area}>Save address</Button>
         </div>
       ) : (

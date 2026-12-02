@@ -26,7 +26,10 @@ class StoreCustomerRequest extends FormRequest
             'additional_emails.*' => ['email', 'max:190', 'distinct'],
             'additional_phones' => ['nullable', 'array', 'max:10'],
             'additional_phones.*' => ['string', 'max:30', 'distinct'],
-            'email' => ['required', 'email', 'max:190', 'unique:users,email'],
+            // Email need not be unique: the same person may have several customer
+            // profiles (e.g. separate offices/houses). A repeat email reuses the
+            // existing login account (handled in the controller).
+            'email' => ['required', 'email', 'max:190'],
             'phone' => ['nullable', 'string', 'max:30'],
             'customer_since' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],

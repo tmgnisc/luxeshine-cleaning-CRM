@@ -29,13 +29,23 @@ class BookingResource extends JsonResource
             'price_per_hour' => (float) $this->price_per_hour,
             'total_price' => (float) $this->total_price,
             'price_overridden' => $this->price_overridden,
+            'price_type' => $this->price_type ?? 'hourly',
             'is_paid' => $this->is_paid,
             'paid_at' => $this->paid_at?->toIso8601String(),
             'customer_notes' => $this->customer_notes,
+            // Job notes written by the office, surfaced to the customer and the
+            // assigned cleaner as well as admins (all only ever see their own bookings).
+            'job_notes' => $this->internal_notes,
             'internal_notes' => $this->when(
                 $request->user()?->isAdministrative() ?? false,
                 fn () => $this->internal_notes,
             ),
+            'reschedule_status' => $this->reschedule_status ?? 'none',
+            'reschedule_date' => $this->reschedule_date?->toDateString(),
+            'reschedule_start_time' => $this->reschedule_start_time ? substr((string) $this->reschedule_start_time, 0, 5) : null,
+            'reschedule_duration_hours' => $this->reschedule_duration_hours !== null ? (float) $this->reschedule_duration_hours : null,
+            'reschedule_reason' => $this->reschedule_reason,
+            'reschedule_requested_at' => $this->reschedule_requested_at?->toIso8601String(),
             'cancellation_reason' => $this->cancellation_reason,
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'started_at' => $this->started_at?->toIso8601String(),
@@ -70,6 +80,23 @@ class BookingResource extends JsonResource
                 'id' => $this->cleaner->id,
                 'name' => $this->cleaner->user?->name,
                 'phone' => $this->cleaner->user?->phone,
+                'avatar_url' => $this->cleaner->user?->avatar_path ? asset('storage/'.$this->cleaner->user->avatar_path) : null,
+                'bio' => $this->cleaner->bio,
+                'rating_avg' => (float) $this->cleaner->rating_avg,
+                'rating_count' => (int) $this->cleaner->rating_count,
+                'completed_jobs_count' => (int) $this->cleaner->completed_jobs_count,
+                'skills' => $this->cleaner->relationLoaded('services')
+                    ? $this->cleaner->services->map(fn ($service) => ['id' => $service->id, 'name' => $service->name])->values()
+                    : null,
+                'reviews' => $this->cleaner->relationLoaded('reviews')
+                    ? $this->cleaner->reviews->map(fn ($review) => [
+                        'id' => $review->id,
+                        'rating' => (int) $review->rating,
+                        'comment' => $review->comment,
+                        'author' => $review->customer?->user?->name,
+                        'created_at' => $review->created_at?->toDateString(),
+                    ])->values()
+                    : null,
             ] : null),
             'cleaners' => $this->whenLoaded('cleaners', fn () => $this->cleaners->map(fn ($cleaner) => [
                 'id' => $cleaner->id,

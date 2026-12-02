@@ -18,8 +18,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 #[Fillable([
     'reference', 'booking_type', 'customer_id', 'service_id', 'cleaner_id', 'address_id', 'address_snapshot',
     'scheduled_date', 'start_time', 'duration_hours', 'end_time', 'price_per_hour', 'total_price',
-    'price_overridden', 'status', 'is_paid', 'paid_at', 'customer_notes', 'internal_notes',
+    'price_overridden', 'price_type', 'status', 'is_paid', 'paid_at', 'customer_notes', 'internal_notes',
     'cancellation_reason', 'cancelled_by', 'cancelled_at', 'started_at', 'completed_at',
+    'reschedule_status', 'reschedule_date', 'reschedule_start_time', 'reschedule_duration_hours',
+    'reschedule_reason', 'reschedule_requested_at',
     'reminder_sent_at', 'source', 'created_by',
 ])]
 class Booking extends Model
@@ -27,6 +29,25 @@ class Booking extends Model
     public const TYPE_WORK = 'work';
 
     public const TYPE_QUOTE = 'quote';
+
+    public const PRICE_HOURLY = 'hourly';
+
+    public const PRICE_FIXED = 'fixed';
+
+    public const PRICE_ESTIMATE = 'estimate';
+
+    public const PRICE_TBD = 'tbd';
+
+    /** @var list<string> */
+    public const PRICE_TYPES = [self::PRICE_HOURLY, self::PRICE_FIXED, self::PRICE_ESTIMATE, self::PRICE_TBD];
+
+    public const RESCHEDULE_NONE = 'none';
+
+    public const RESCHEDULE_PENDING = 'pending';
+
+    public const RESCHEDULE_APPROVED = 'approved';
+
+    public const RESCHEDULE_REJECTED = 'rejected';
 
     /** @use HasFactory<BookingFactory> */
     use HasFactory, SoftDeletes;
@@ -47,6 +68,9 @@ class Booking extends Model
             'cancelled_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'reschedule_date' => 'date',
+            'reschedule_duration_hours' => 'decimal:1',
+            'reschedule_requested_at' => 'datetime',
             'reminder_sent_at' => 'datetime',
         ];
     }

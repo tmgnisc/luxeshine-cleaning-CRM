@@ -21,6 +21,9 @@ class AssignCleanerRequest extends FormRequest
             'cleaner_id' => ['nullable', 'integer', Rule::exists('cleaners', 'id')],
             'cleaner_ids' => ['nullable', 'array'],
             'cleaner_ids.*' => ['integer', Rule::exists('cleaners', 'id')],
+            // When true, assign the chosen cleaner(s) even if they fail the
+            // eligibility checks (outside working hours, missing skill, etc.).
+            'allow_unavailable' => ['sometimes', 'boolean'],
         ];
     }
 }

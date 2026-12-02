@@ -52,7 +52,18 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
               <MapPin className="mt-0.5 h-4 w-4" /> {addr.line1}, {addr.area}, {addr.city}
             </a>
           ) : null}
-          {j.customer_notes ? <div className="rounded-xl bg-muted/50 p-3 text-muted-foreground">{j.customer_notes}</div> : null}
+          {j.customer_notes ? (
+            <div>
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Customer notes</p>
+              <div className="rounded-xl bg-muted/50 p-3 text-muted-foreground">{j.customer_notes}</div>
+            </div>
+          ) : null}
+          {(j.job_notes ?? j.internal_notes) ? (
+            <div>
+              <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Job notes</p>
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-foreground">{j.job_notes ?? j.internal_notes}</div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
