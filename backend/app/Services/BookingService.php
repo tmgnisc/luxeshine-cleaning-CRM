@@ -95,6 +95,9 @@ class BookingService
                 'status' => BookingStatus::Pending,
                 'customer_notes' => $data['customer_notes'] ?? null,
                 'internal_notes' => $data['internal_notes'] ?? null,
+                // Set for guest (no-account) one-off bookings so the confirmation
+                // email can link straight to a self-service management page.
+                'guest_token' => $data['guest_token'] ?? null,
                 'source' => $source,
                 'created_by' => $actor->id,
             ]);
@@ -353,9 +356,10 @@ class BookingService
             return $booking;
         }
 
-        $isSuperAdminReopen = $actor->isSuperAdmin() && $from->isFinal();
-
-        if (! $from->canTransitionTo($to) && ! $isSuperAdminReopen) {
+        // Administrative staff may move a booking to any status at will — for
+        // example to undo a mistaken cancellation or step a job back a stage.
+        // The strict state machine still guards customer/cleaner self-service.
+        if (! $actor->isAdministrative() && ! $from->canTransitionTo($to)) {
             throw ValidationException::withMessages([
                 'status' => ["A booking cannot move from {$from->value} to {$to->value}."],
             ]);
@@ -391,11 +395,27 @@ class BookingService
                 $attributes['cancellation_reason'] = $cancellationReason;
             }
 
+            // Moving backwards (e.g. undoing a cancel/complete) must not leave
+            // stale lifecycle timestamps behind.
+            if ($to !== BookingStatus::Cancelled) {
+                $attributes['cancelled_at'] = null;
+                $attributes['cancelled_by'] = null;
+                $attributes['cancellation_reason'] = null;
+            }
+            if ($to !== BookingStatus::Completed) {
+                $attributes['completed_at'] = null;
+            }
+            if (in_array($to, [BookingStatus::Pending, BookingStatus::Confirmed, BookingStatus::Cancelled], true)) {
+                $attributes['started_at'] = null;
+            }
+
             $booking->update($attributes);
             $this->recordHistory($booking, $from, $to, $actor, $note);
         });
 
-        if ($to === BookingStatus::Completed && $booking->cleaner_id !== null) {
+        // Keep the cleaner's completed-jobs tally correct whether this booking
+        // just entered or just left the completed state.
+        if (($to === BookingStatus::Completed || $from === BookingStatus::Completed) && $booking->cleaner_id !== null) {
             $this->recalculateCompletedJobs((int) $booking->cleaner_id);
         }
 

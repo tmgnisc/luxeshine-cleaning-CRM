@@ -68,7 +68,12 @@ export function AssignCleanerDialog({
     enabled: open && !!booking,
   });
 
-  const toggle = (id: number) => setSelected((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  const toggle = (c: EligibleCleaner) => {
+    // Picking a cleaner who fails the eligibility checks automatically turns on
+    // the override, so an admin can always complete an assignment.
+    if (!c.eligible) setAllowOverride(true);
+    setSelected((ids) => (ids.includes(c.id) ? ids.filter((x) => x !== c.id) : [...ids, c.id]));
+  };
 
   const assign = useMutation({
     mutationFn: () => apiSend("patch", `admin/bookings/${booking!.id}/assign`, { cleaner_ids: selected, allow_unavailable: allowOverride }),
@@ -105,18 +110,16 @@ export function AssignCleanerDialog({
           ) : (
             data?.map((c) => {
               const checked = selected.includes(c.id);
-              const selectable = c.eligible || allowOverride;
               return (
                 <label
                   key={c.id}
                   className={cn(
-                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors",
-                    selectable ? "cursor-pointer hover:bg-muted/50" : "cursor-not-allowed opacity-60",
+                    "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors cursor-pointer hover:bg-muted/50",
                     checked && "bg-primary/5",
                   )}
                   title={c.reasons.join(" ")}
                 >
-                  <Checkbox checked={checked} disabled={!selectable} onCheckedChange={() => selectable && toggle(c.id)} />
+                  <Checkbox checked={checked} onCheckedChange={() => toggle(c)} />
                   <span className="flex-1 font-medium">{c.name}</span>
                   <span className={cn("text-xs", c.eligible ? "text-muted-foreground" : "text-amber-600")}>{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
                 </label>

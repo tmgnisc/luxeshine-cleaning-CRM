@@ -8,8 +8,9 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Hourly: send 24-hour reminders to customers and cleaners.
-Schedule::command('bookings:send-reminders')->hourly();
+// Every morning at 07:00: send the 3-days-before reminder and the morning-of
+// email (which introduces the assigned cleaner) for the day's bookings.
+Schedule::command('bookings:send-reminders')->dailyAt('07:00');
 
 // Daily: notify admins of tomorrow's unassigned bookings.
 Schedule::command('bookings:notify-unassigned')->dailyAt('18:00');

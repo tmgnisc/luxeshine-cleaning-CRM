@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Concerns\ApiResponses;
 use App\Http\Concerns\HandlesResourceQueries;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\StoreTimeOffRequest;
 use App\Http\Resources\CleanerTimeOffResource;
+use App\Models\Cleaner;
 use App\Models\CleanerTimeOff;
 use App\Notifications\TimeOffNotification;
 use App\Services\ActivityLogger;
@@ -28,6 +30,34 @@ class TimeOffController extends Controller
             ->orderByDesc('start_date');
 
         return $this->paginated($query->paginate($this->perPage($request)), CleanerTimeOffResource::class);
+    }
+
+    /**
+     * Book time off for a cleaner on their behalf. Office-entered time off is
+     * approved immediately, so it blocks the schedule straight away.
+     */
+    public function store(StoreTimeOffRequest $request, Cleaner $cleaner): JsonResponse
+    {
+        $timeOff = $cleaner->timeOff()->create([
+            ...$request->validated(),
+            'status' => CleanerTimeOff::STATUS_APPROVED,
+            'reviewed_by' => $request->user()->id,
+            'reviewed_at' => now(),
+        ]);
+
+        $timeOff->setRelation('cleaner', $cleaner->loadMissing('user'));
+        $cleaner->user?->notify(new TimeOffNotification($timeOff, 'timeoff_approved'));
+        $this->activity->log('time_off.created', $cleaner, ['time_off_id' => $timeOff->id]);
+
+        return $this->created(new CleanerTimeOffResource($timeOff), 'Time off added.');
+    }
+
+    public function destroy(Request $request, CleanerTimeOff $timeOff): JsonResponse
+    {
+        $timeOff->delete();
+        $this->activity->log('time_off.deleted', $timeOff->cleaner, ['time_off_id' => $timeOff->id]);
+
+        return $this->message('Time off removed.');
     }
 
     public function approve(Request $request, CleanerTimeOff $timeOff): JsonResponse

@@ -31,7 +31,17 @@ class ResetPasswordNotification extends Notification implements ShouldQueue
             ->greeting('Hello '.$notifiable->name.',')
             ->line('You are receiving this email because we received a password reset request for your account.')
             ->action('Reset Password', $url)
-            ->line('This password reset link will expire in 60 minutes.')
+            ->line('This password reset link will expire in '.$this->expiryLabel().'.')
             ->line('If you did not request a password reset, no further action is required.');
+    }
+
+    /**
+     * Human-friendly lifetime of the reset link, derived from the broker config.
+     */
+    private function expiryLabel(): string
+    {
+        $minutes = (int) config('auth.passwords.users.expire', 2880);
+
+        return $minutes >= 120 ? (intdiv($minutes, 60).' hours') : ($minutes.' minutes');
     }
 }

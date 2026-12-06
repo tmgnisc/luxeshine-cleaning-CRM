@@ -10,14 +10,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CleanerFormDialog } from "@/components/admin/cleaner-form-dialog";
-import { apiGet } from "@/lib/api";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { DAY_LABELS } from "@/lib/status";
-import type { Cleaner, Service, WorkingHour } from "@/lib/types";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Briefcase, Pencil, Star } from "lucide-react";
+import type { Cleaner, Service, TimeOff, WorkingHour } from "@/lib/types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Briefcase, CalendarOff, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { use, useState } from "react";
+import { toast } from "sonner";
 
 interface CleanerDetail {
   cleaner: Cleaner;
@@ -81,6 +85,8 @@ export default function StaffDetailPage({ params }: { params: Promise<{ id: stri
         </Card>
       </div>
 
+      <TimeOffCard cleanerId={c.id} timeOff={(c.time_off as TimeOff[]) ?? []} queryId={id} />
+
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="rounded-2xl">
           <CardHeader><CardTitle className="text-base">Upcoming jobs</CardTitle></CardHeader>
@@ -107,5 +113,102 @@ export default function StaffDetailPage({ params }: { params: Promise<{ id: stri
         </Card>
       </div>
     </div>
+  );
+}
+
+const TIME_OFF_STATUS_STYLE: Record<string, string> = {
+  pending: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  approved: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  rejected: "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
+  cancelled: "bg-muted text-muted-foreground",
+};
+
+/**
+ * Lists a cleaner's booked time off and lets the office add a new block (added
+ * on the cleaner's behalf, it is approved immediately and blocks the schedule)
+ * or remove an existing one.
+ */
+function TimeOffCard({ cleanerId, timeOff, queryId }: { cleanerId: number; timeOff: TimeOff[]; queryId: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [reason, setReason] = useState("");
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["admin", "cleaner", queryId] });
+    qc.invalidateQueries({ queryKey: ["admin", "time-off"] });
+    qc.invalidateQueries({ queryKey: ["admin", "cleaners"] });
+  };
+
+  const add = useMutation({
+    mutationFn: () => apiSend("post", `admin/cleaners/${cleanerId}/time-off`, { start_date: start, end_date: end, reason: reason || undefined }),
+    onSuccess: () => {
+      toast.success("Time off added.");
+      setOpen(false);
+      setStart(""); setEnd(""); setReason("");
+      invalidate();
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not add time off."),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => apiSend("delete", `admin/time-off/${id}`),
+    onSuccess: () => { toast.success("Time off removed."); invalidate(); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not remove time off."),
+  });
+
+  const rows = [...timeOff].sort((a, b) => (a.start_date < b.start_date ? 1 : -1));
+
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardTitle className="flex items-center gap-2 text-base"><CalendarOff className="h-4 w-4" /> Time off</CardTitle>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button size="sm" variant="outline"><Plus className="h-3.5 w-3.5" /> Add time off</Button>
+          </DialogTrigger>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader><DialogTitle>Add time off</DialogTitle></DialogHeader>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="to-start">Start date</Label>
+                <Input id="to-start" type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="to-end">End date</Label>
+                <Input id="to-end" type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="to-reason">Reason (optional)</Label>
+                <Input id="to-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Annual leave" />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button disabled={!start || !end || add.isPending} onClick={() => add.mutate()}>{add.isPending ? "Saving…" : "Add"}</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No time off booked.</p>
+        ) : rows.map((t) => (
+          <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm">
+            <div className="min-w-0">
+              <span className="font-medium">{formatDate(t.start_date)} – {formatDate(t.end_date)}</span>
+              {t.reason ? <span className="text-muted-foreground"> · {t.reason}</span> : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${TIME_OFF_STATUS_STYLE[t.status ?? "approved"] ?? ""}`}>{t.status ?? "approved"}</span>
+              <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" disabled={remove.isPending} onClick={() => remove.mutate(t.id)}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

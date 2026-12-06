@@ -96,9 +96,26 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire' => 60,
+            // Minutes a password-reset / account-invite link stays valid. Kept
+            // generous (48h) so customers and invited staff are not locked out
+            // by a short window; override with AUTH_PASSWORD_RESET_EXPIRE.
+            'expire' => (int) env('AUTH_PASSWORD_RESET_EXPIRE', 2880),
             'throttle' => 60,
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Email Verification Link Lifetime
+    |--------------------------------------------------------------------------
+    |
+    | Minutes a signed "verify your email" link stays valid. Kept in step with
+    | the password-reset window above so customers are not rushed.
+    |
+    */
+
+    'verification' => [
+        'expire' => (int) env('AUTH_VERIFICATION_EXPIRE', 2880),
     ],
 
     /*

@@ -38,6 +38,12 @@ function Wizard() {
   const [addressId, setAddressId] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
   const [confirmed, setConfirmed] = useState<Booking | null>(null);
+  const [bookedAsGuest, setBookedAsGuest] = useState(false);
+
+  // Guest (no account) checkout details.
+  const [guest, setGuest] = useState({ name: "", email: "", phone: "" });
+  const [guestAddr, setGuestAddr] = useState({ label: "Home", line1: "", line2: "", area: "", city: "Auckland", access_instructions: "" });
+  const isCustomer = !!user && user.role === "customer";
 
   const services = useQuery({ queryKey: ["public", "services"], queryFn: () => apiGet<Service[]>("public/services") });
   const selectedServices = useMemo(
@@ -96,14 +102,25 @@ function Wizard() {
 
   const create = useMutation({
     mutationFn: () =>
-      apiSend<Booking>("post", "customer/bookings", {
-        service_ids: serviceIds, address_id: addressId, scheduled_date: date,
-        start_time: time, duration_hours: duration, customer_notes: notes || null,
-      }),
+      isCustomer
+        ? apiSend<Booking>("post", "customer/bookings", {
+            service_ids: serviceIds, address_id: addressId, scheduled_date: date,
+            start_time: time, duration_hours: duration, customer_notes: notes || null,
+          })
+        : apiSend<Booking>("post", "public/bookings", {
+            name: guest.name, email: guest.email, phone: guest.phone || null,
+            service_ids: serviceIds, scheduled_date: date, start_time: time,
+            duration_hours: duration, customer_notes: notes || null,
+            address: {
+              label: guestAddr.label || "Home", line1: guestAddr.line1, line2: guestAddr.line2 || null,
+              area: guestAddr.area, city: guestAddr.city, access_instructions: guestAddr.access_instructions || null,
+            },
+          }),
     onSuccess: (booking) => {
       setConfirmed(booking);
+      setBookedAsGuest(!isCustomer);
       sessionStorage.removeItem(STORE_KEY);
-      qc.invalidateQueries({ queryKey: ["customer", "bookings"] });
+      if (isCustomer) qc.invalidateQueries({ queryKey: ["customer", "bookings"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not place booking."),
   });
@@ -121,13 +138,20 @@ function Wizard() {
         <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary"><Check className="h-8 w-8" /></div>
         <h1 className="text-2xl font-semibold">Booking confirmed!</h1>
         <p className="mt-2 text-muted-foreground">Your reference is <span className="font-semibold text-foreground">{confirmed.reference}</span>.</p>
+        {bookedAsGuest ? (
+          <p className="mt-2 text-muted-foreground">We&apos;ve emailed <span className="font-medium text-foreground">{guest.email}</span> a confirmation with a link to view or change your booking — no account needed.</p>
+        ) : null}
         <Card className="mt-6 rounded-2xl text-left"><CardContent className="space-y-2 p-5 text-sm">
           <Row label="Services" value={serviceNames} />
           <Row label="When" value={`${formatDate(date)} at ${formatTime(time)}`} />
           <Row label="Total" value={formatCurrency(price, currency)} />
         </CardContent></Card>
         <div className="mt-6 flex justify-center gap-3">
-          <Button asChild><Link href="/account/bookings">View my bookings</Link></Button>
+          {bookedAsGuest ? (
+            confirmed.guest_token ? <Button asChild><Link href={`/guest/bookings/${confirmed.guest_token}`}>Manage booking</Link></Button> : null
+          ) : (
+            <Button asChild><Link href="/account/bookings">View my bookings</Link></Button>
+          )}
           <Button asChild variant="outline"><Link href="/">Back home</Link></Button>
         </div>
       </div>
@@ -208,16 +232,10 @@ function Wizard() {
 
           {/* Step 3: address */}
           {step === 2 && (
-            !user || user.role !== "customer" ? (
-              <div className="space-y-4 text-center">
-                <p className="text-sm text-muted-foreground">Please sign in or create an account to complete your booking. Your selection will be saved.</p>
-                <div className="flex justify-center gap-3">
-                  <Button asChild><Link href="/login?next=/book">Sign in</Link></Button>
-                  <Button asChild variant="outline"><Link href="/register?next=/book">Create account</Link></Button>
-                </div>
-              </div>
-            ) : (
+            isCustomer ? (
               <AddressStep addresses={addresses.data ?? []} value={addressId} onChange={setAddressId} onAdded={() => addresses.refetch()} />
+            ) : (
+              <GuestDetailsStep guest={guest} setGuest={setGuest} addr={guestAddr} setAddr={setGuestAddr} />
             )
           )}
 
@@ -234,7 +252,8 @@ function Wizard() {
             <div className="space-y-2 text-sm">
               <Row label="Services" value={serviceNames} />
               <Row label="Date & time" value={`${formatDate(date)} at ${formatTime(time)}`} />
-              <Row label="Address" value={addresses.data?.find((a) => a.id === addressId)?.label ?? "Selected address"} />
+              <Row label="Address" value={isCustomer ? (addresses.data?.find((a) => a.id === addressId)?.label ?? "Selected address") : [guestAddr.line1, guestAddr.area, guestAddr.city].filter(Boolean).join(", ")} />
+              {!isCustomer ? <Row label="Contact" value={`${guest.name} · ${guest.email}`} /> : null}
               <div className="mt-3 flex items-center justify-between rounded-xl bg-primary/5 p-4">
                 <span className="font-medium">Total</span><span className="text-xl font-semibold text-primary">{formatCurrency(price, currency)}</span>
               </div>
@@ -247,9 +266,9 @@ function Wizard() {
       <div className="mt-5 flex justify-between">
         <Button variant="outline" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>Back</Button>
         {step < 4 ? (
-          <Button disabled={!canAdvance(step, { services: serviceIds.length, date, time, user: !!user && user.role === "customer", addressId })} onClick={() => setStep((s) => s + 1)}>Continue</Button>
+          <Button disabled={!canAdvance(step, { services: serviceIds.length, date, time, isCustomer, addressId, guest, guestAddr })} onClick={() => setStep((s) => s + 1)}>Continue</Button>
         ) : (
-          <Button disabled={create.isPending || !addressId} onClick={() => create.mutate()}>
+          <Button disabled={create.isPending || !canAdvance(2, { services: serviceIds.length, date, time, isCustomer, addressId, guest, guestAddr })} onClick={() => create.mutate()}>
             {create.isPending ? "Booking…" : "Confirm booking"}
           </Button>
         )}
@@ -258,10 +277,21 @@ function Wizard() {
   );
 }
 
-function canAdvance(step: number, s: { services: number; date: string; time: string; user: boolean; addressId: number | null }): boolean {
+function canAdvance(
+  step: number,
+  s: {
+    services: number; date: string; time: string; isCustomer: boolean; addressId: number | null;
+    guest: { name: string; email: string; phone: string };
+    guestAddr: { line1: string; area: string; city: string };
+  },
+): boolean {
   if (step === 0) return s.services > 0;
   if (step === 1) return !!s.date && !!s.time;
-  if (step === 2) return s.user && !!s.addressId;
+  if (step === 2) {
+    if (s.isCustomer) return !!s.addressId;
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.guest.email);
+    return s.guest.name.trim().length > 0 && emailOk && !!s.guestAddr.line1 && !!s.guestAddr.area && !!s.guestAddr.city;
+  }
   return true;
 }
 
@@ -297,6 +327,43 @@ function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Addre
       ) : (
         <Button variant="outline" size="sm" onClick={() => setAdding(true)}>+ Add new address</Button>
       )}
+    </div>
+  );
+}
+
+/** Contact + address capture for guests booking without an account. */
+function GuestDetailsStep({
+  guest, setGuest, addr, setAddr,
+}: {
+  guest: { name: string; email: string; phone: string };
+  setGuest: (g: { name: string; email: string; phone: string }) => void;
+  addr: { label: string; line1: string; line2: string; area: string; city: string; access_instructions: string };
+  setAddr: (a: { label: string; line1: string; line2: string; area: string; city: string; access_instructions: string }) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl bg-primary/5 p-3 text-sm text-muted-foreground">
+        No account needed — we&apos;ll email you a link to view or change your booking. Already have an account?{" "}
+        <Link href="/login?next=/book" className="font-medium text-primary underline">Sign in</Link>.
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5"><Label>Full name</Label><Input value={guest.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} placeholder="Jane Smith" /></div>
+        <div className="space-y-1.5"><Label>Phone (optional)</Label><Input value={guest.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value })} placeholder="+64 21 …" /></div>
+      </div>
+      <div className="space-y-1.5"><Label>Email</Label><Input type="email" value={guest.email} onChange={(e) => setGuest({ ...guest, email: e.target.value })} placeholder="you@example.com" /></div>
+
+      <div className="border-t pt-4">
+        <p className="mb-3 text-sm font-medium">Where should we clean?</p>
+        <div className="space-y-3">
+          <div className="space-y-1.5"><Label>Address line</Label><Input value={addr.line1} onChange={(e) => setAddr({ ...addr, line1: e.target.value })} placeholder="10 Queen Street" /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5"><Label>Suburb / area</Label><Input value={addr.area} onChange={(e) => setAddr({ ...addr, area: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>City</Label><CitySelect value={addr.city} onChange={(v) => setAddr({ ...addr, city: v })} /></div>
+          </div>
+          <div className="space-y-1.5"><Label>Access instructions (optional)</Label><Input value={addr.access_instructions} onChange={(e) => setAddr({ ...addr, access_instructions: e.target.value })} placeholder="Gate code, parking, pets…" /></div>
+        </div>
+      </div>
     </div>
   );
 }

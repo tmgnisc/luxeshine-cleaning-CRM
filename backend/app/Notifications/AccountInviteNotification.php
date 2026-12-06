@@ -35,6 +35,16 @@ class AccountInviteNotification extends Notification implements ShouldQueue
             ->line('An account has been created for you on LuxeShine Cleaning as a '.$this->roleLabel.'.')
             ->line('Please set your password to activate your account and sign in.')
             ->action('Set Your Password', $url)
-            ->line('This invitation link will expire in 60 minutes. You can request a new one from the login page.');
+            ->line('This invitation link will expire in '.$this->expiryLabel().'. You can request a new one from the login page.');
+    }
+
+    /**
+     * Human-friendly lifetime of the invite link, derived from the broker config.
+     */
+    private function expiryLabel(): string
+    {
+        $minutes = (int) config('auth.passwords.users.expire', 2880);
+
+        return $minutes >= 120 ? (intdiv($minutes, 60).' hours') : ($minutes.' minutes');
     }
 }

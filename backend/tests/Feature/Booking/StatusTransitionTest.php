@@ -68,27 +68,53 @@ class StatusTransitionTest extends TestCase
         $this->assertSame(3, $booking->statusHistory()->count());
     }
 
-    public function test_an_invalid_transition_is_rejected(): void
+    public function test_an_admin_can_jump_statuses_freely(): void
     {
         $admin = User::factory()->admin()->create();
         $booking = $this->pendingBooking(withCleaner: true);
 
-        // pending -> completed is not allowed.
+        // pending -> completed skips the usual stages; admins may do this.
         $this->actingAs($admin)
             ->patchJson("/api/v1/admin/bookings/{$booking->id}/status", ['status' => 'completed'])
-            ->assertStatus(422)
-            ->assertJsonValidationErrors('status');
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed');
     }
 
-    public function test_a_regular_admin_cannot_reopen_a_cancelled_booking(): void
+    public function test_a_regular_admin_can_reopen_a_cancelled_booking(): void
     {
         $admin = User::factory()->admin()->create();
         $booking = $this->pendingBooking(withCleaner: true);
-        $booking->update(['status' => BookingStatus::Cancelled]);
+        $booking->update([
+            'status' => BookingStatus::Cancelled,
+            'cancelled_at' => now(),
+            'cancelled_by' => $admin->id,
+            'cancellation_reason' => 'Booked by mistake',
+        ]);
 
         $this->actingAs($admin)
-            ->patchJson("/api/v1/admin/bookings/{$booking->id}/status", ['status' => 'pending'])
-            ->assertStatus(422);
+            ->patchJson("/api/v1/admin/bookings/{$booking->id}/status", ['status' => 'confirmed'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'confirmed');
+
+        $booking->refresh();
+        // Undoing the cancel must wipe the stale cancellation metadata.
+        $this->assertNull($booking->cancelled_at);
+        $this->assertNull($booking->cancelled_by);
+        $this->assertNull($booking->cancellation_reason);
+    }
+
+    public function test_reopening_a_completed_booking_clears_its_completion(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $booking = $this->pendingBooking(withCleaner: true);
+        $booking->update(['status' => BookingStatus::Completed, 'completed_at' => now()]);
+
+        $this->actingAs($admin)
+            ->patchJson("/api/v1/admin/bookings/{$booking->id}/status", ['status' => 'in_progress'])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'in_progress');
+
+        $this->assertNull($booking->refresh()->completed_at);
     }
 
     public function test_a_super_admin_can_reopen_a_final_booking(): void

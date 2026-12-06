@@ -22,7 +22,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'cancellation_reason', 'cancelled_by', 'cancelled_at', 'started_at', 'completed_at',
     'reschedule_status', 'reschedule_date', 'reschedule_start_time', 'reschedule_duration_hours',
     'reschedule_reason', 'reschedule_requested_at',
-    'reminder_sent_at', 'source', 'created_by',
+    'reminder_sent_at', 'morning_reminder_sent_at', 'guest_token', 'source', 'created_by',
 ])]
 class Booking extends Model
 {
@@ -72,6 +72,7 @@ class Booking extends Model
             'reschedule_duration_hours' => 'decimal:1',
             'reschedule_requested_at' => 'datetime',
             'reminder_sent_at' => 'datetime',
+            'morning_reminder_sent_at' => 'datetime',
         ];
     }
 

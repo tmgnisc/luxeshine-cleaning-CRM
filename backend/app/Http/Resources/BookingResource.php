@@ -19,6 +19,7 @@ class BookingResource extends JsonResource
         return [
             'id' => $this->id,
             'reference' => $this->reference,
+            'guest_token' => $this->guest_token,
             'booking_type' => $this->booking_type ?? 'work',
             'status' => $this->status->value,
             'source' => $this->source->value,

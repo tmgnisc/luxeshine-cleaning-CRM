@@ -80,7 +80,7 @@ Process the queue (emails + in-app notifications) and the scheduler in separate 
 
 ```bash
 php artisan queue:work          # queued mail & notifications
-php artisan schedule:work       # hourly reminders, daily unassigned-booking alerts
+php artisan schedule:work       # daily 3-day + morning-of reminders, unassigned-booking alerts
 ```
 
 Use the `log` mail driver (default in `.env.example`) to write emails to
@@ -165,9 +165,11 @@ touch your development data.
 - **Not accepting bookings**: public/customer booking returns `503`; admins can still book.
 - **Cleaner assignment** requires: verified + active + available, has the service as a skill,
   the slot is inside working hours and not in time off, and no overlapping booking.
-- **Status machine**: `pending → confirmed → in_progress → completed`, with `cancelled`
-  reachable from pending/confirmed; confirming requires an assigned cleaner; every transition
-  is written to booking status history. Completed/cancelled are final (super admin may reopen).
+- **Status machine**: the natural flow is `pending → confirmed → in_progress → completed`, with
+  `cancelled` reachable from pending/confirmed. Confirming requires an assigned cleaner, and every
+  transition is written to booking status history. Admins may move a booking to **any** status
+  (e.g. to undo a mistaken cancellation); the strict flow above is still enforced for cleaner and
+  customer self-service actions.
 - **Reviews** are once-per-completed-booking and start unpublished; publishing recalculates the
   cleaner's `rating_avg` / `rating_count`.
 - Computed fields (`completed_jobs_count`, `rating_avg`, lifetime spend, revenue) are never

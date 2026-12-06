@@ -104,6 +104,7 @@ export interface CleanerSummary {
 export interface Booking {
   id: number;
   reference: string;
+  guest_token?: string | null;
   booking_type?: BookingType;
   status: BookingStatus;
   source: "website" | "admin";

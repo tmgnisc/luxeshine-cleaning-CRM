@@ -19,13 +19,19 @@ export const VERIFICATION_STATUS: Record<VerificationStatus, Tone> = {
   rejected: { label: "Rejected", className: "bg-red-100 text-red-700 border-red-200" },
 };
 
-/** Valid next statuses an admin may move a booking to (mirrors the backend machine). */
+const ALL_STATUSES: BookingStatus[] = ["pending", "confirmed", "in_progress", "completed", "cancelled"];
+
+/**
+ * Statuses an admin may switch a booking to. Admins can move freely between any
+ * status (e.g. to undo a mistaken cancellation), so every status offers all the
+ * others; the backend still blocks confirming a booking with no cleaner assigned.
+ */
 export const NEXT_STATUSES: Record<BookingStatus, BookingStatus[]> = {
-  pending: ["confirmed", "cancelled"],
-  confirmed: ["in_progress", "cancelled"],
-  in_progress: ["completed"],
-  completed: [],
-  cancelled: [],
+  pending: ALL_STATUSES.filter((s) => s !== "pending"),
+  confirmed: ALL_STATUSES.filter((s) => s !== "confirmed"),
+  in_progress: ALL_STATUSES.filter((s) => s !== "in_progress"),
+  completed: ALL_STATUSES.filter((s) => s !== "completed"),
+  cancelled: ALL_STATUSES.filter((s) => s !== "cancelled"),
 };
 
 export const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];

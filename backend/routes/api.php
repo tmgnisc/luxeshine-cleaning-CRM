@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\V1\Customer\AddressController;
 use App\Http\Controllers\Api\V1\Customer\BookingController as CustomerBookingController;
 use App\Http\Controllers\Api\V1\Customer\ReviewController as CustomerReviewController;
 use App\Http\Controllers\Api\V1\NotificationController;
+use App\Http\Controllers\Api\V1\Public\GuestBookingController;
 use App\Http\Controllers\Api\V1\Public\PublicController;
 use Illuminate\Support\Facades\Route;
 
@@ -71,6 +72,12 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('reviews', [PublicController::class, 'reviews']);
         Route::get('availability', [PublicController::class, 'availability']);
         Route::post('contact', [PublicController::class, 'contact'])->middleware('throttle:auth');
+
+        // Guest (no-account) one-off bookings, managed via an emailed token link.
+        Route::post('bookings', [GuestBookingController::class, 'store'])->middleware('throttle:bookings');
+        Route::get('guest-bookings/{token}', [GuestBookingController::class, 'show']);
+        Route::put('guest-bookings/{token}/reschedule', [GuestBookingController::class, 'reschedule'])->middleware('throttle:auth');
+        Route::post('guest-bookings/{token}/cancel', [GuestBookingController::class, 'cancel'])->middleware('throttle:auth');
     });
 
     /*
@@ -212,9 +219,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::delete('cleaners/{cleaner}', [CleanerController::class, 'destroy']);
 
         Route::get('time-off', [AdminTimeOffController::class, 'index']);
+        Route::post('cleaners/{cleaner}/time-off', [AdminTimeOffController::class, 'store']);
         Route::patch('time-off/{timeOff}/approve', [AdminTimeOffController::class, 'approve']);
         Route::patch('time-off/{timeOff}/reject', [AdminTimeOffController::class, 'reject']);
         Route::patch('time-off/{timeOff}/cancel', [AdminTimeOffController::class, 'cancel']);
+        Route::delete('time-off/{timeOff}', [AdminTimeOffController::class, 'destroy']);
 
         // Customers
         Route::patch('calendar-events/{calendarEvent}/notes', [CalendarFeedController::class, 'updateEventNotes']);
