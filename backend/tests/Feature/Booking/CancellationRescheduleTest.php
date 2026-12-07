@@ -159,4 +159,76 @@ class CancellationRescheduleTest extends TestCase
             ->assertJsonPath('data.scheduled_date', '2026-06-25')
             ->assertJsonPath('data.reschedule_status', 'none');
     }
+
+    public function test_admin_can_approve_a_reschedule_with_a_note_recorded_in_history(): void
+    {
+        $service = $this->makeService();
+        $customer = $this->makeCustomerWithAddress();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $booking = Booking::factory()->create([
+            'customer_id' => $customer->id,
+            'service_id' => $service->id,
+            'address_id' => $customer->addresses->first()->id,
+            'scheduled_date' => '2026-06-20',
+            'start_time' => '10:00',
+            'end_time' => '12:00',
+            'duration_hours' => 2,
+            'status' => BookingStatus::Confirmed,
+        ]);
+
+        $this->actingAs($customer->user)
+            ->putJson("/api/v1/customer/bookings/{$booking->id}/reschedule", [
+                'scheduled_date' => '2026-06-25',
+                'start_time' => '10:00',
+                'duration_hours' => 2,
+            ])
+            ->assertOk();
+
+        $this->actingAs($admin)
+            ->patchJson("/api/v1/admin/bookings/{$booking->id}/reschedule/approve", ['note' => 'Confirmed by phone'])
+            ->assertOk()
+            ->assertJsonPath('data.reschedule_status', 'none');
+
+        $this->assertDatabaseHas('booking_status_histories', [
+            'booking_id' => $booking->id,
+            'note' => 'Reschedule approved — Confirmed by phone',
+        ]);
+    }
+
+    public function test_admin_declining_a_reschedule_records_the_reason_in_history(): void
+    {
+        $service = $this->makeService();
+        $customer = $this->makeCustomerWithAddress();
+        $admin = User::factory()->create(['role' => UserRole::Admin]);
+
+        $booking = Booking::factory()->create([
+            'customer_id' => $customer->id,
+            'service_id' => $service->id,
+            'address_id' => $customer->addresses->first()->id,
+            'scheduled_date' => '2026-06-20',
+            'start_time' => '10:00',
+            'end_time' => '12:00',
+            'duration_hours' => 2,
+            'status' => BookingStatus::Confirmed,
+        ]);
+
+        $this->actingAs($customer->user)
+            ->putJson("/api/v1/customer/bookings/{$booking->id}/reschedule", [
+                'scheduled_date' => '2026-06-25',
+                'start_time' => '10:00',
+                'duration_hours' => 2,
+            ])
+            ->assertOk();
+
+        $this->actingAs($admin)
+            ->patchJson("/api/v1/admin/bookings/{$booking->id}/reschedule/reject", ['reason' => 'Fully booked that day'])
+            ->assertOk()
+            ->assertJsonPath('data.reschedule_status', 'rejected');
+
+        $this->assertDatabaseHas('booking_status_histories', [
+            'booking_id' => $booking->id,
+            'note' => 'Reschedule declined — Fully booked that day',
+        ]);
+    }
 }

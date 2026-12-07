@@ -4,6 +4,7 @@ import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingDetailSheet } from "@/components/admin/booking-detail-sheet";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
 import { BookingMonthCalendar, monthGridRange, QuoteTag } from "@/components/admin/booking-month-calendar";
+import { RescheduleRequestsTab } from "@/components/admin/reschedule-requests-tab";
 import { PageHeader } from "@/components/shared/page-header";
 import { Pagination } from "@/components/shared/pagination";
 import { LoadingRows, EmptyState, ErrorState } from "@/components/shared/states";
@@ -24,7 +25,7 @@ import type { Booking, BookingStatus, BookingType, BulkDeleteResult, ScheduleDay
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { addMonths, format } from "date-fns";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
+import { CalendarClock, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -41,7 +42,7 @@ export default function AdminBookingsPage() {
   const [showNew, setShowNew] = useState(false);
   const [newType, setNewType] = useState<BookingType>("work");
   const [newDate, setNewDate] = useState<string | undefined>(undefined);
-  const [view, setView] = useState<"calendar" | "table">("calendar");
+  const [view, setView] = useState<"calendar" | "table" | "reschedule">("calendar");
   const [typeFilter, setTypeFilter] = useState<"all" | BookingType>("all");
   const [cursor, setCursor] = useState(new Date());
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -100,6 +101,12 @@ export default function AdminBookingsPage() {
     queryFn: () => apiGet<Record<string, number>>("admin/bookings/status-counts"),
   });
 
+  const rescheduleCount = useQuery({
+    queryKey: ["admin", "reschedule-requests", "count"],
+    queryFn: () => apiGetPage<Booking>("admin/bookings", { params: { reschedule_status: "pending", per_page: 1 } }),
+  });
+  const pendingReschedules = rescheduleCount.data?.meta?.total ?? 0;
+
   const changeStatus = useMutation({
     mutationFn: ({ id, next }: { id: number; next: BookingStatus }) =>
       apiSend("patch", `admin/bookings/${id}/status`, {
@@ -156,7 +163,7 @@ export default function AdminBookingsPage() {
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
-              {([["calendar", "Calendar", CalendarDays], ["table", "List", List]] as const).map(([v, label, Icon]) => (
+              {([["calendar", "Calendar", CalendarDays], ["table", "List", List], ["reschedule", "Reschedules", CalendarClock]] as const).map(([v, label, Icon]) => (
                 <button
                   key={v}
                   type="button"
@@ -164,6 +171,9 @@ export default function AdminBookingsPage() {
                   className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition", view === v ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
                 >
                   <Icon className="h-4 w-4" />{label}
+                  {v === "reschedule" && pendingReschedules > 0 ? (
+                    <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", view === v ? "bg-primary-foreground/20" : "bg-amber-100 text-amber-800")}>{pendingReschedules}</span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -173,11 +183,11 @@ export default function AdminBookingsPage() {
                 <Button variant="outline" size="sm" onClick={() => setCursor(new Date())}>Today</Button>
                 <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, 1))}><ChevronRight className="h-4 w-4" /></Button>
               </>
-            ) : (
+            ) : view === "table" ? (
               <Button variant="outline" onClick={exportCsv}>
                 <Download className="h-4 w-4" /> Export CSV
               </Button>
-            )}
+            ) : null}
             <Button variant="outline" className="border-violet-300 text-violet-700 hover:bg-violet-50" onClick={() => openNew("quote")}>
               <ClipboardCheck className="h-4 w-4" /> Quote visit
             </Button>
@@ -188,6 +198,8 @@ export default function AdminBookingsPage() {
         }
       />
 
+      {view !== "reschedule" ? (
+      <>
       {/* Status chips */}
       <div className="flex flex-wrap gap-2">
         <Chip active={status === "all"} onClick={() => { setStatus("all"); setPage(1); }}>
@@ -225,8 +237,12 @@ export default function AdminBookingsPage() {
           Unassigned only
         </label>
       </div>
+      </>
+      ) : null}
 
-      {view === "calendar" ? (
+      {view === "reschedule" ? (
+        <RescheduleRequestsTab onOpenBooking={setDetailId} />
+      ) : view === "calendar" ? (
         <BookingMonthCalendar
           cursor={cursor}
           byDate={byDate}

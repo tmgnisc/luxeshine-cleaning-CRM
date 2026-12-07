@@ -73,6 +73,18 @@ class BookingController extends Controller
             $data['end_time'] = $this->endTime($start, $duration);
         }
 
+        // Changing the service(s) re-points the primary service and recomputes the
+        // blended hourly rate; the pivot is synced after the row is saved.
+        $selection = null;
+        if (! empty($data['service_ids']) || isset($data['service_id'])) {
+            $selection = $this->bookings->resolveServicesForUpdate($data);
+            $data['service_id'] = $selection['service_id'];
+            $data['price_per_hour'] = $selection['price_per_hour'];
+        }
+        unset($data['service_ids']);
+
+        $rate = isset($data['price_per_hour']) ? (float) $data['price_per_hour'] : (float) $booking->price_per_hour;
+
         $becomesWork = ($data['booking_type'] ?? null) === Booking::TYPE_WORK && $booking->booking_type === Booking::TYPE_QUOTE;
         $newPriceType = in_array($data['price_type'] ?? null, Booking::PRICE_TYPES, true) ? $data['price_type'] : null;
 
@@ -90,14 +102,23 @@ class BookingController extends Controller
         } elseif (($data['booking_type'] ?? null) === Booking::TYPE_QUOTE) {
             $data['total_price'] = 0;
             $data['price_overridden'] = true;
-        } elseif (isset($data['duration_hours']) && ! $booking->price_overridden) {
-            $data['total_price'] = round((float) $booking->price_per_hour * $duration, 2);
+        } elseif (! $booking->price_overridden && ($selection !== null || isset($data['duration_hours']))) {
+            // Recompute from the (possibly new) services and duration, unless an
+            // admin has fixed the price by hand.
+            $data['total_price'] = ($selection !== null && abs($duration - $selection['default_duration']) < 0.001)
+                ? $selection['default_total']
+                : round($rate * $duration, 2);
         }
 
         $booking->update($data);
+
+        if ($selection !== null) {
+            $this->bookings->syncBookingServices($booking, $selection['services']);
+        }
+
         $this->activity->log('booking.updated', $booking, $booking->getChanges());
 
-        return $this->ok(new BookingResource($booking->load(['customer.user', 'service', 'cleaner.user'])), 'Booking updated.');
+        return $this->ok(new BookingResource($booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user'])), 'Booking updated.');
     }
 
     public function changeStatus(ChangeStatusRequest $request, Booking $booking): JsonResponse
@@ -139,7 +160,8 @@ class BookingController extends Controller
 
     public function approveReschedule(Booking $booking, Request $request): JsonResponse
     {
-        $booking = $this->bookings->approveReschedule($booking, $request->user());
+        $validated = $request->validate(['note' => ['nullable', 'string', 'max:255']]);
+        $booking = $this->bookings->approveReschedule($booking, $request->user(), $validated['note'] ?? null);
         $this->activity->log('booking.reschedule_approved', $booking);
 
         return $this->ok(new BookingResource($booking), 'Reschedule approved.');
@@ -288,6 +310,7 @@ class BookingController extends Controller
         return Booking::query()
             ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')))
             ->when($request->filled('booking_type'), fn ($q) => $q->where('booking_type', $request->string('booking_type')))
+            ->when($request->filled('reschedule_status'), fn ($q) => $q->where('reschedule_status', $request->string('reschedule_status')))
             ->when($request->filled('service_id'), fn ($q) => $q->where('service_id', $request->integer('service_id')))
             ->when($request->filled('cleaner_id'), fn ($q) => $q->where('cleaner_id', $request->integer('cleaner_id')))
             ->when($request->filled('customer_id'), fn ($q) => $q->where('customer_id', $request->integer('customer_id')))
