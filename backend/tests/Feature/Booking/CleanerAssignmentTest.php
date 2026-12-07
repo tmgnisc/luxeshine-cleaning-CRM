@@ -64,6 +64,29 @@ class CleanerAssignmentTest extends TestCase
         $this->assertCount(1, $ids);
     }
 
+    public function test_available_cleaners_endpoint_accepts_show_all_as_a_string_boolean(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $service = $this->makeService();
+        $eligible = $this->makeCleaner($service);
+        $ineligible = $this->makeCleaner($service, ['verification_status' => VerificationStatus::Pending]);
+
+        // The front end serialises the query value as the literal text "true".
+        $response = $this->actingAs($admin)
+            ->getJson('/api/v1/admin/available-cleaners?service_id='.$service->id.'&date=2026-06-15&start_time=10:00&duration=2&show_all=true')
+            ->assertOk();
+
+        $ids = collect($response->json('data'))->pluck('id');
+        $this->assertTrue($ids->contains($eligible->id));
+        $this->assertTrue($ids->contains($ineligible->id), 'show_all=true should return the full pool.');
+
+        // "false" must still scope the pool to eligible cleaners only, not 422.
+        $this->actingAs($admin)
+            ->getJson('/api/v1/admin/available-cleaners?service_id='.$service->id.'&date=2026-06-15&start_time=10:00&duration=2&show_all=false')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
+
     public function test_assigning_a_cleaner_without_the_skill_fails(): void
     {
         $admin = User::factory()->admin()->create();

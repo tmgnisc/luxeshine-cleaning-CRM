@@ -208,6 +208,10 @@ class BookingController extends Controller
 
     public function availableCleaners(Request $request): JsonResponse
     {
+        if ($request->has('show_all')) {
+            $request->merge(['show_all' => $request->boolean('show_all')]);
+        }
+
         $validated = $request->validate([
             'service_id' => ['required_without:service_ids', 'nullable', 'integer', 'exists:services,id'],
             'service_ids' => ['required_without:service_id', 'array', 'min:1'],
