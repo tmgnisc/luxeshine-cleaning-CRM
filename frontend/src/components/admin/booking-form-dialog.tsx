@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { Address, BookingType, Customer, PriceType, Service } from "@/lib/types";
+import type { Address, Booking, BookingType, Customer, PriceType, Service } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CustomerPicker } from "@/components/admin/customer-picker";
 import { formatDate } from "@/lib/format";
@@ -51,6 +51,7 @@ export function BookingFormDialog({
   initialJobNotes,
   initialType,
   calendarEventId,
+  editBooking,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -65,7 +66,10 @@ export function BookingFormDialog({
   initialType?: BookingType;
   /** When set, the booking is created by converting this Airbnb/iCal stay. */
   calendarEventId?: number | null;
+  /** When set, the dialog edits this existing booking instead of creating one. */
+  editBooking?: Booking | null;
 }) {
+  const isEdit = !!editBooking;
   const qc = useQueryClient();
   const currency = useCurrency();
 
@@ -121,13 +125,39 @@ export function BookingFormDialog({
   }, [sumDefaultHours, durationTouched, isQuote]);
 
   useEffect(() => {
-    if (open) {
+    if (open && !editBooking) {
       setDate(initialDate ?? "");
       if (initialNotes) setNotes(initialNotes);
       if (initialJobNotes) setJobNotes(initialJobNotes);
       setBookingType(initialType ?? "work");
     }
-  }, [open, initialDate, initialNotes, initialJobNotes, initialType]);
+  }, [open, editBooking, initialDate, initialNotes, initialJobNotes, initialType]);
+
+  // Prefill every field from the booking being edited. durationTouched /
+  // priceTouched are set so the service-sync effects don't overwrite the saved
+  // duration and price with freshly-computed defaults.
+  useEffect(() => {
+    if (!open || !editBooking) return;
+    setCustomerId(String(editBooking.customer_id));
+    setServiceIds(
+      editBooking.services?.length
+        ? editBooking.services.map((s) => s.id)
+        : editBooking.service_id
+          ? [editBooking.service_id]
+          : [],
+    );
+    setAddressId(editBooking.address_id ? String(editBooking.address_id) : "");
+    setDate(editBooking.scheduled_date);
+    setStartTime(editBooking.start_time);
+    setDuration(String(editBooking.duration_hours));
+    setDurationTouched(true);
+    setBookingType(editBooking.booking_type ?? "work");
+    setPriceType(editBooking.price_type ?? "hourly");
+    setCustomPrice(editBooking.total_price ? String(editBooking.total_price) : "");
+    setPriceTouched(true);
+    setNotes(editBooking.customer_notes ?? "");
+    setJobNotes(editBooking.internal_notes ?? "");
+  }, [open, editBooking]);
 
   // Start fresh each time the dialog closes so a previous job's prefill never leaks into the next one.
   useEffect(() => {
@@ -219,6 +249,30 @@ export function BookingFormDialog({
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not create booking."),
   });
 
+  const update = useMutation({
+    mutationFn: () =>
+      apiSend("patch", `admin/bookings/${editBooking!.id}`, {
+        service_ids: serviceIds,
+        address_id: addressId ? Number(addressId) : null,
+        scheduled_date: date,
+        start_time: startTime,
+        duration_hours: Number(duration),
+        customer_notes: notes || null,
+        internal_notes: jobNotes || null,
+        booking_type: bookingType,
+        price_type: isQuote ? undefined : priceType,
+        total_price: isQuote || priceType === "tbd" || customPrice === "" ? null : Number(customPrice),
+      }),
+    onSuccess: () => {
+      toast.success("Booking updated.");
+      qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+      qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
+      qc.invalidateQueries({ queryKey: ["admin", "booking", editBooking!.id] });
+      onOpenChange(false);
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update booking."),
+  });
+
   const reset = () => {
     setCustomerId("");
     setCustomer(null);
@@ -248,13 +302,15 @@ export function BookingFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{jobContext ? "Create booking for this job" : isQuote ? "Book a quote visit" : "New booking"}</DialogTitle>
+          <DialogTitle>{isEdit ? `Edit booking${editBooking?.reference ? ` ${editBooking.reference}` : ""}` : jobContext ? "Create booking for this job" : isQuote ? "Book a quote visit" : "New booking"}</DialogTitle>
           <DialogDescription>
-            {jobContext
-              ? "Turn this stay into a cleaning job and assign it to your staff."
-              : isQuote
-                ? "Send the team to the customer's site to look and estimate a quotation."
-                : "Create a booking on behalf of a customer."}
+            {isEdit
+              ? "Update this booking's services, schedule, price and notes. Use Assign on the booking panel to change cleaners."
+              : jobContext
+                ? "Turn this stay into a cleaning job and assign it to your staff."
+                : isQuote
+                  ? "Send the team to the customer's site to look and estimate a quotation."
+                  : "Create a booking on behalf of a customer."}
           </DialogDescription>
         </DialogHeader>
 
@@ -304,11 +360,19 @@ export function BookingFormDialog({
 
         <div className="space-y-4">
           <Field label="Customer">
-            <CustomerPicker
-              enabled={open}
-              value={customer}
-              onChange={(c) => { setCustomer(c); setCustomerId(c ? String(c.id) : ""); setAddressId(""); }}
-            />
+            {isEdit ? (
+              <div className="rounded-xl border bg-muted/40 px-3 py-2 text-sm">
+                <span className="font-medium">{editBooking?.customer?.name ?? "Customer"}</span>
+                {editBooking?.customer?.phone ? <span className="text-muted-foreground"> · {editBooking.customer.phone}</span> : null}
+                <span className="block text-xs text-muted-foreground">The customer can&apos;t be changed on an existing booking.</span>
+              </div>
+            ) : (
+              <CustomerPicker
+                enabled={open}
+                value={customer}
+                onChange={(c) => { setCustomer(c); setCustomerId(c ? String(c.id) : ""); setAddressId(""); }}
+              />
+            )}
           </Field>
 
           <Field label={`${isQuote ? "Services to quote for" : "Services"}${serviceIds.length ? ` (${serviceIds.length} selected)` : ""}`}>
@@ -436,6 +500,7 @@ export function BookingFormDialog({
             </Field>
           ) : null}
 
+          {isEdit ? null : (
           <Field label={`${isQuote ? "Who will visit" : "Cleaners"}${cleanerIds.length ? ` (${cleanerIds.length} assigned)` : ""}`}>
             {serviceIds.length === 0 || !date ? (
               <p className="rounded-xl border border-dashed px-3 py-2 text-sm text-muted-foreground">Pick service(s) and a date to see available cleaners.</p>
@@ -474,6 +539,7 @@ export function BookingFormDialog({
               </>
             )}
           </Field>
+          )}
 
           <Field label="Customer notes">
             <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Access, pets, parking…" />
@@ -486,8 +552,10 @@ export function BookingFormDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={!canSubmit || create.isPending} onClick={() => create.mutate()}>
-            {create.isPending ? "Creating…" : isQuote ? "Book quote visit" : "Create booking"}
+          <Button disabled={!canSubmit || (isEdit ? update.isPending : create.isPending)} onClick={() => (isEdit ? update.mutate() : create.mutate())}>
+            {isEdit
+              ? update.isPending ? "Saving…" : "Save changes"
+              : create.isPending ? "Creating…" : isQuote ? "Book quote visit" : "Create booking"}
           </Button>
         </DialogFooter>
       </DialogContent>

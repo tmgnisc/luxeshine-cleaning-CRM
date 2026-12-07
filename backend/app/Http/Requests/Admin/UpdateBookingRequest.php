@@ -20,6 +20,8 @@ class UpdateBookingRequest extends FormRequest
         return [
             'booking_type' => ['sometimes', Rule::in(['work', 'quote'])],
             'service_id' => ['sometimes', 'integer', Rule::exists('services', 'id')],
+            'service_ids' => ['sometimes', 'array', 'min:1'],
+            'service_ids.*' => ['integer', Rule::exists('services', 'id')],
             'address_id' => ['nullable', 'integer', Rule::exists('addresses', 'id')],
             'scheduled_date' => ['sometimes', 'date'],
             'start_time' => ['sometimes', 'date_format:H:i'],

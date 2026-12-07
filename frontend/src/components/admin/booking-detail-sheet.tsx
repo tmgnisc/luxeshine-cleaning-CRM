@@ -9,14 +9,17 @@ import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
-import type { Booking, BookingStatus, Invoice, PriceType } from "@/lib/types";
-import { ArrowRightLeft, CalendarClock, Check, FileText, UserPlus, X } from "lucide-react";
+import type { Booking, BookingStatus, Customer, Invoice, PriceType } from "@/lib/types";
+import { ArrowRightLeft, FileText, Mail, MapPin, Pencil, Phone, UserPlus } from "lucide-react";
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
+import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
+import { CustomerFormDialog } from "@/components/admin/customer-form-dialog";
+import { RescheduleResolveBox } from "@/components/admin/reschedule-resolve";
 import { QuoteTag } from "@/components/admin/booking-month-calendar";
 import { NotesEditor, saveJobNotes } from "@/components/admin/notes-editor";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 const PRICE_TYPE_LABEL: Record<PriceType, string> = {
@@ -38,6 +41,8 @@ export function BookingDetailSheet({
   const qc = useQueryClient();
   const currency = useCurrency();
   const [assignOpen, setAssignOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editCustomerOpen, setEditCustomerOpen] = useState(false);
 
   const { data: booking } = useQuery({
     queryKey: ["admin", "booking", bookingId],
@@ -86,14 +91,15 @@ export function BookingDetailSheet({
   });
 
   const resolveReschedule = useMutation({
-    mutationFn: (action: "approve" | "reject") => apiSend("patch", `admin/bookings/${bookingId}/reschedule/${action}`),
-    onSuccess: (_r, action) => { toast.success(action === "approve" ? "Reschedule approved." : "Reschedule declined."); invalidate(); },
+    mutationFn: ({ action, note }: { action: "approve" | "reject"; note?: string }) =>
+      apiSend("patch", `admin/bookings/${bookingId}/reschedule/${action}`, action === "approve" ? { note: note || undefined } : { reason: note || undefined }),
+    onSuccess: (_r, { action }) => { toast.success(action === "approve" ? "Reschedule approved." : "Reschedule declined."); invalidate(); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update the request."),
   });
 
   const setPrice = useMutation({
     mutationFn: (amount: number) => apiSend("patch", `admin/bookings/${bookingId}`, { total_price: amount }),
-    onSuccess: () => { toast.success("Final price saved."); invalidate(); },
+    onSuccess: () => { toast.success("Price saved."); invalidate(); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not save the price."),
   });
 
@@ -113,6 +119,11 @@ export function BookingDetailSheet({
 
         {booking ? (
           <div className="space-y-5 py-4 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
+                <Pencil className="h-3.5 w-3.5" /> Edit booking
+              </Button>
+            </div>
             <div className={booking.booking_type === "quote" ? "flex items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2" : "flex items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2"}>
               <span>
                 <span className="block text-xs text-muted-foreground">Booking type</span>
@@ -130,7 +141,37 @@ export function BookingDetailSheet({
               </span>
               <StatusSelect status={booking.status} pending={changeStatus.isPending} onChange={(next) => changeStatus.mutate(next)} />
             </div>
-            <Row label="Customer" value={booking.customer?.name} sub={booking.customer?.phone} />
+            <div className="space-y-2 rounded-xl border px-3 py-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs text-muted-foreground">Customer</p>
+                  <p className="font-medium">{booking.customer?.name ?? "—"}</p>
+                </div>
+                {booking.customer?.id ? (
+                  <Button size="sm" variant="outline" onClick={() => setEditCustomerOpen(true)}>
+                    <Pencil className="h-3.5 w-3.5" /> Edit
+                  </Button>
+                ) : null}
+              </div>
+              <div className="space-y-1 text-sm">
+                {booking.customer?.phone ? (
+                  <a href={`tel:${booking.customer.phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+                    <Phone className="h-3.5 w-3.5 shrink-0" />{booking.customer.phone}
+                  </a>
+                ) : null}
+                {booking.customer?.email ? (
+                  <a href={`mailto:${booking.customer.email}`} className="flex items-center gap-2 break-all text-muted-foreground hover:text-foreground">
+                    <Mail className="h-3.5 w-3.5 shrink-0" />{booking.customer.email}
+                  </a>
+                ) : null}
+                {booking.address_snapshot ? (
+                  <p className="flex items-start gap-2 text-muted-foreground">
+                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    {[booking.address_snapshot.line1, booking.address_snapshot.line2, booking.address_snapshot.area, booking.address_snapshot.city].filter(Boolean).join(", ") || "—"}
+                  </p>
+                ) : null}
+              </div>
+            </div>
             <Row
               label={booking.services && booking.services.length > 1 ? "Services" : "Service"}
               value={booking.services && booking.services.length > 0 ? booking.services.map((s) => s.name).join(", ") : booking.service?.name}
@@ -147,36 +188,26 @@ export function BookingDetailSheet({
                 </Button>
               </div>
             </div>
-            <Row
-              label="Address"
-              value={booking.address_snapshot
-                ? [booking.address_snapshot.line1, booking.address_snapshot.line2, booking.address_snapshot.area, booking.address_snapshot.city].filter(Boolean).join(", ")
-                : "—"}
-            />
             {booking.reschedule_status === "pending" ? (
-              <div className="space-y-2 rounded-xl border border-amber-300/60 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
-                <p className="flex items-center gap-1.5 text-sm font-semibold text-amber-900 dark:text-amber-200"><CalendarClock className="h-4 w-4" />Reschedule requested</p>
-                <p className="text-sm text-amber-900/90 dark:text-amber-200/90">
-                  Customer wants {booking.reschedule_date ? formatDate(booking.reschedule_date) : ""}
-                  {booking.reschedule_start_time ? ` at ${formatTime(booking.reschedule_start_time)}` : ""}
-                  {booking.reschedule_reason ? ` — “${booking.reschedule_reason}”` : ""}.
-                </p>
-                <div className="flex gap-2">
-                  <Button size="sm" disabled={resolveReschedule.isPending} onClick={() => resolveReschedule.mutate("approve")}><Check className="h-3.5 w-3.5" /> Approve</Button>
-                  <Button size="sm" variant="outline" disabled={resolveReschedule.isPending} onClick={() => resolveReschedule.mutate("reject")}><X className="h-3.5 w-3.5" /> Decline</Button>
-                </div>
-              </div>
+              <RescheduleResolveBox
+                booking={booking}
+                pending={resolveReschedule.isPending}
+                onResolve={(action, note) => resolveReschedule.mutate({ action, note })}
+              />
             ) : null}
             <Row label="Duration" value={`${booking.duration_hours} h`} />
-            <Row
-              label="Total"
-              value={booking.price_type === "tbd" && booking.total_price === 0
-                ? "To be set on completion"
-                : `${currency(booking.total_price)}${PRICE_TYPE_LABEL[booking.price_type ?? "hourly"]}${booking.price_overridden && booking.price_type === "hourly" ? " (overridden)" : ""}`}
-            />
-            {booking.price_type === "tbd" ? (
-              <FinalPriceEditor current={booking.total_price} pending={setPrice.isPending} onSave={(amt) => setPrice.mutate(amt)} currency={currency} />
-            ) : null}
+            {booking.booking_type === "quote" ? (
+              <Row label="Total" value="Quote visit — free" />
+            ) : (
+              <PriceEditor
+                current={booking.total_price}
+                priceType={booking.price_type ?? "hourly"}
+                overridden={booking.price_overridden}
+                pending={setPrice.isPending}
+                onSave={(amt) => setPrice.mutate(amt)}
+                currency={currency}
+              />
+            )}
             <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2">
               <span className="text-muted-foreground">Payment</span>
               <Button size="sm" variant={booking.is_paid ? "default" : "outline"} onClick={() => paid.mutate()}>
@@ -221,6 +252,15 @@ export function BookingDetailSheet({
         ) : null}
       </SheetContent>
       <AssignCleanerDialog booking={booking ?? null} open={assignOpen} onOpenChange={setAssignOpen} />
+      <BookingFormDialog open={editOpen} onOpenChange={setEditOpen} editBooking={booking ?? null} />
+      {booking?.customer?.id ? (
+        <CustomerFormDialog
+          open={editCustomerOpen}
+          onOpenChange={setEditCustomerOpen}
+          customer={{ id: booking.customer.id, name: booking.customer.name } as unknown as Customer}
+          onSaved={() => invalidate()}
+        />
+      ) : null}
     </Sheet>
   );
 }
@@ -245,16 +285,38 @@ function StatusSelect({ status, pending, onChange }: { status: BookingStatus; pe
   );
 }
 
-function FinalPriceEditor({ current, pending, onSave, currency }: { current: number; pending: boolean; onSave: (amount: number) => void; currency: (n: number) => string }) {
+/** Shows the booking total with an inline "Edit" that saves a hand-set price. */
+function PriceEditor({ current, priceType, overridden, pending, onSave, currency }: { current: number; priceType: PriceType; overridden?: boolean; pending: boolean; onSave: (amount: number) => void; currency: (n: number) => string }) {
+  const isTbd = priceType === "tbd";
+  const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(current > 0 ? String(current) : "");
+
+  // Keep the field in step with the latest saved figure while it is closed.
+  useEffect(() => {
+    if (!open) setAmount(current > 0 ? String(current) : "");
+  }, [current, open]);
+
+  const display = isTbd && current === 0
+    ? "To be set on completion"
+    : `${currency(current)}${PRICE_TYPE_LABEL[priceType]}${overridden && priceType === "hourly" ? " (overridden)" : ""}`;
+
   return (
-    <div className="space-y-1.5 rounded-xl border border-dashed px-3 py-2">
-      <p className="text-xs font-medium text-muted-foreground">Price on completion — set the agreed amount</p>
-      <div className="flex items-center gap-2">
-        <Input type="number" step="0.01" min="0" className="max-w-[160px]" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
-        <Button size="sm" disabled={pending || amount === ""} onClick={() => onSave(Number(amount))}>Save price</Button>
-        {current > 0 ? <span className="text-xs text-muted-foreground">now {currency(current)}</span> : null}
+    <div className="space-y-2 rounded-xl bg-muted/50 px-3 py-2">
+      <div className="flex items-start justify-between gap-4">
+        <span className="text-muted-foreground">Total</span>
+        <div className="flex items-center gap-2 text-right">
+          <span className="font-medium">{display}</span>
+          <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
+            <Pencil className="h-3.5 w-3.5" /> {open ? "Close" : "Edit"}
+          </Button>
+        </div>
       </div>
+      {open ? (
+        <div className="flex items-center gap-2 border-t pt-2">
+          <Input type="number" step="0.01" min="0" className="max-w-[160px]" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+          <Button size="sm" disabled={pending || amount === ""} onClick={() => { onSave(Number(amount)); setOpen(false); }}>Save price</Button>
+        </div>
+      ) : null}
     </div>
   );
 }

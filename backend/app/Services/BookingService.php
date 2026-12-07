@@ -189,6 +189,37 @@ class BookingService
     }
 
     /**
+     * Resolve the service selection for an admin edit: the services, the new
+     * primary service id, the blended hourly rate, and the default-duration
+     * totals used to recompute an un-overridden price.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{services: Collection<int, Service>, service_id: int, price_per_hour: float, default_duration: float, default_total: float}
+     */
+    public function resolveServicesForUpdate(array $data): array
+    {
+        $selection = $this->resolveServiceSelection($data);
+
+        return [
+            'services' => $selection['services'],
+            'service_id' => (int) $selection['services']->first()->id,
+            'price_per_hour' => $selection['blended_rate'],
+            'default_duration' => $selection['default_duration'],
+            'default_total' => $selection['default_total'],
+        ];
+    }
+
+    /**
+     * Replace the services attached to a booking, rebuilding the pivot rows.
+     *
+     * @param  Collection<int, Service>  $services
+     */
+    public function syncBookingServices(Booking $booking, Collection $services): void
+    {
+        $booking->services()->sync($this->servicePivot($services));
+    }
+
+    /**
      * @param  Collection<int, Service>  $services
      * @return array<int, array<string, float>>
      */
@@ -437,7 +468,7 @@ class BookingService
     /**
      * Reschedule a booking, re-validating cleaner availability.
      */
-    public function reschedule(Booking $booking, string $date, string $startTime, ?float $duration, User $actor, bool $enforceCustomerRules): Booking
+    public function reschedule(Booking $booking, string $date, string $startTime, ?float $duration, User $actor, bool $enforceCustomerRules, ?string $historyNote = null): Booking
     {
         $newDate = Carbon::parse($date);
         $startTime = $this->normalizeTime($startTime);
@@ -458,7 +489,7 @@ class BookingService
 
         $unassigned = false;
 
-        DB::transaction(function () use ($booking, $services, $newDate, $startTime, $duration, $actor, &$unassigned) {
+        DB::transaction(function () use ($booking, $services, $newDate, $startTime, $duration, $actor, $historyNote, &$unassigned) {
             $booking->update([
                 'scheduled_date' => $newDate->toDateString(),
                 'start_time' => $startTime,
@@ -494,7 +525,7 @@ class BookingService
                 }
             }
 
-            $this->recordHistory($booking, $booking->status, $booking->status, $actor, 'Booking rescheduled.');
+            $this->recordHistory($booking, $booking->status, $booking->status, $actor, $historyNote ?? 'Booking rescheduled.');
         });
 
         $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
@@ -545,7 +576,7 @@ class BookingService
     /**
      * Approve a pending reschedule request, applying the requested slot.
      */
-    public function approveReschedule(Booking $booking, User $actor): Booking
+    public function approveReschedule(Booking $booking, User $actor, ?string $note = null): Booking
     {
         if ($booking->reschedule_status !== Booking::RESCHEDULE_PENDING) {
             throw ValidationException::withMessages([
@@ -559,7 +590,15 @@ class BookingService
 
         // Apply it as an admin reschedule (no customer cutoffs re-checked), then
         // clear the request. reschedule() already notifies the customer.
-        $booking = $this->reschedule($booking, $date, $startTime, $duration, $actor, enforceCustomerRules: false);
+        $booking = $this->reschedule(
+            $booking,
+            $date,
+            $startTime,
+            $duration,
+            $actor,
+            enforceCustomerRules: false,
+            historyNote: $note ? 'Reschedule approved — '.$note : 'Reschedule approved.',
+        );
         $booking->update([
             'reschedule_status' => Booking::RESCHEDULE_NONE,
             'reschedule_date' => null,
@@ -591,6 +630,8 @@ class BookingService
             'reschedule_reason' => null,
             'reschedule_requested_at' => null,
         ]);
+
+        $this->recordHistory($booking, $booking->status, $booking->status, $actor, $reason ? 'Reschedule declined — '.$reason : 'Reschedule declined.');
 
         $booking->load(['customer.user', 'service', 'cleaner.user']);
         $this->notifier->customer($booking, 'reschedule_rejected', [
