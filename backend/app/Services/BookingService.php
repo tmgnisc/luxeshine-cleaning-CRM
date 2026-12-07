@@ -124,6 +124,77 @@ class BookingService
     }
 
     /**
+     * Clone an existing booking onto a (usually new) date, copying its
+     * customer, services, pricing, notes and — when asked — the cleaner
+     * assignment. The copy always starts fresh as a pending, unpaid booking
+     * so the same job can be rebooked for another date in one click.
+     */
+    public function duplicate(
+        Booking $source,
+        User $actor,
+        ?string $scheduledDate = null,
+        ?string $startTime = null,
+        bool $copyCleaners = true,
+    ): Booking {
+        $source->loadMissing(['services', 'cleaners']);
+
+        $duration = (float) $source->duration_hours;
+        $start = $startTime !== null ? $this->normalizeTime($startTime) : substr((string) $source->start_time, 0, 5);
+        $date = $scheduledDate !== null ? Carbon::parse($scheduledDate) : $source->scheduled_date->copy();
+
+        $booking = DB::transaction(function () use ($source, $actor, $date, $start, $duration) {
+            $copy = $source->replicate([
+                'reference', 'cleaner_id', 'status', 'is_paid', 'paid_at',
+                'cancellation_reason', 'cancelled_by', 'cancelled_at', 'started_at', 'completed_at',
+                'reschedule_status', 'reschedule_date', 'reschedule_start_time',
+                'reschedule_duration_hours', 'reschedule_reason', 'reschedule_requested_at',
+                'reminder_sent_at', 'morning_reminder_sent_at', 'guest_token', 'created_by',
+            ]);
+            $copy->reference = $this->generateReference();
+            $copy->status = BookingStatus::Pending;
+            $copy->is_paid = false;
+            $copy->cleaner_id = null;
+            $copy->scheduled_date = $date->toDateString();
+            $copy->start_time = $start;
+            $copy->end_time = $this->endTime($start, $duration);
+            $copy->created_by = $actor->id;
+            $copy->save();
+
+            // Copy the exact service lines so any custom pricing carries over.
+            $pivot = [];
+            foreach ($source->services as $service) {
+                $pivot[$service->id] = [
+                    'duration_hours' => $service->pivot->duration_hours,
+                    'price_per_hour' => $service->pivot->price_per_hour,
+                    'line_total' => $service->pivot->line_total,
+                ];
+            }
+            if ($pivot !== []) {
+                $copy->services()->attach($pivot);
+            }
+
+            $this->recordHistory($copy, null, BookingStatus::Pending, $actor, 'Duplicated from '.$source->reference.'.');
+
+            return $copy;
+        });
+
+        if ($copyCleaners) {
+            $cleanerIds = $source->cleaners->pluck('id')->map(fn ($id): int => (int) $id)->all();
+            if ($cleanerIds === [] && $source->cleaner_id !== null) {
+                $cleanerIds = [(int) $source->cleaner_id];
+            }
+            if ($cleanerIds !== []) {
+                // Skip availability checks — staff can reassign the copy later.
+                $this->assignCleaners($booking, $cleanerIds, $actor, validate: false);
+            }
+        }
+
+        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user']);
+
+        return $booking;
+    }
+
+    /**
      * Resolve the booking total and whether it counts as a manual override for
      * the chosen pricing mode.
      *

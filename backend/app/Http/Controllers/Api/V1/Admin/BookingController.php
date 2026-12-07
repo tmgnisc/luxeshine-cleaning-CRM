@@ -51,6 +51,27 @@ class BookingController extends Controller
         return $this->created(new BookingResource($booking), 'Booking created.');
     }
 
+    public function duplicate(Request $request, Booking $booking): JsonResponse
+    {
+        $validated = $request->validate([
+            'scheduled_date' => ['nullable', 'date'],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'copy_cleaners' => ['nullable', 'boolean'],
+        ]);
+
+        $copy = $this->bookings->duplicate(
+            $booking,
+            $request->user(),
+            $validated['scheduled_date'] ?? null,
+            $validated['start_time'] ?? null,
+            $request->has('copy_cleaners') ? $request->boolean('copy_cleaners') : true,
+        );
+
+        $this->activity->log('booking.duplicated', $copy, ['source' => $booking->reference, 'reference' => $copy->reference]);
+
+        return $this->created(new BookingResource($copy), 'Booking duplicated.');
+    }
+
     public function show(Booking $booking): JsonResponse
     {
         $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user', 'address', 'review', 'statusHistory.changedBy']);

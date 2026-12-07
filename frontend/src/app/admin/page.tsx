@@ -37,6 +37,14 @@ import {
 
 const CHART_COLORS = ["#1F4C85", "#3b82f6", "#f59e0b", "#14b8a6", "#8b5cf6", "#ec4899"];
 
+const STATUS_COLORS: Record<string, string> = {
+  pending: "#f59e0b",
+  confirmed: "#22c55e",
+  in_progress: "#3b82f6",
+  completed: "#14b8a6",
+  cancelled: "#ef4444",
+};
+
 export default function AdminDashboardPage() {
   const currency = useCurrency();
   const [months, setMonths] = useState(6);
@@ -49,6 +57,10 @@ export default function AdminDashboardPage() {
   const byService = useQuery({
     queryKey: ["admin", "by-service"],
     queryFn: () => apiGet<Array<{ service: string; bookings: number }>>("admin/dashboard/bookings-by-service"),
+  });
+  const byStatus = useQuery({
+    queryKey: ["admin", "by-status"],
+    queryFn: () => apiGet<Array<{ status: string; label: string; bookings: number }>>("admin/dashboard/bookings-by-status"),
   });
   const today = useQuery({ queryKey: ["admin", "today"], queryFn: () => apiGet<Booking[]>("admin/dashboard/today-jobs") });
   const topCleaners = useQuery({
@@ -167,6 +179,32 @@ export default function AdminDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Bookings by status */}
+      <Card className="rounded-2xl">
+        <CardHeader>
+          <CardTitle className="text-base">Bookings by status</CardTitle>
+        </CardHeader>
+        <CardContent className="h-72">
+          {byStatus.data && byStatus.data.some((r) => r.bookings > 0) ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={byStatus.data} margin={{ top: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e7e2d6" />
+                <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip cursor={{ fill: "rgba(0,0,0,0.04)" }} />
+                <Bar dataKey="bookings" radius={[6, 6, 0, 0]} name="Bookings">
+                  {byStatus.data.map((row) => (
+                    <Cell key={row.status} fill={STATUS_COLORS[row.status] ?? "#1F4C85"} />
+                  ))}
+                </Bar>
+              </ComposedChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="pt-12 text-center text-sm text-muted-foreground">No data yet.</p>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="rounded-2xl lg:col-span-2">

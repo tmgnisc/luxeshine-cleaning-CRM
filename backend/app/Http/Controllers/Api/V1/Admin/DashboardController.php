@@ -36,6 +36,11 @@ class DashboardController extends Controller
         return $this->ok($this->stats->bookingsByService());
     }
 
+    public function bookingsByStatus(): JsonResponse
+    {
+        return $this->ok($this->stats->bookingsByStatus());
+    }
+
     public function todayJobs(): JsonResponse
     {
         return $this->ok(BookingResource::collection($this->stats->todayJobs()));

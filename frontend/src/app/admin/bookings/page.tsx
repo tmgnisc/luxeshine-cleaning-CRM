@@ -2,6 +2,7 @@
 
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingDetailSheet } from "@/components/admin/booking-detail-sheet";
+import { BookingDuplicateDialog } from "@/components/admin/booking-duplicate-dialog";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
 import { BookingMonthCalendar, monthGridRange, QuoteTag } from "@/components/admin/booking-month-calendar";
 import { RescheduleRequestsTab } from "@/components/admin/reschedule-requests-tab";
@@ -25,7 +26,11 @@ import type { Booking, BookingStatus, BookingType, BulkDeleteResult, ScheduleDay
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { addMonths, format } from "date-fns";
+<<<<<<< HEAD
 import { CalendarClock, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
+=======
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
+>>>>>>> 57432cf (dashboard fix)
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -47,6 +52,7 @@ export default function AdminBookingsPage() {
   const [cursor, setCursor] = useState(new Date());
   const [detailId, setDetailId] = useState<number | null>(null);
   const [assignFor, setAssignFor] = useState<Booking | null>(null);
+  const [duplicateFor, setDuplicateFor] = useState<Booking | null>(null);
 
   const params = {
     page,
@@ -334,6 +340,9 @@ export default function AdminBookingsPage() {
                       <Button size="icon" variant="ghost" onClick={() => setAssignFor(b)}>
                         <UserPlus className="h-4 w-4" />
                       </Button>
+                      <Button size="icon" variant="ghost" title="Duplicate booking" onClick={() => setDuplicateFor(b)}>
+                        <Copy className="h-4 w-4" />
+                      </Button>
                       <Button
                         size="icon"
                         variant="ghost"
@@ -366,6 +375,7 @@ export default function AdminBookingsPage() {
       <BookingFormDialog open={showNew} onOpenChange={setShowNew} initialType={newType} initialDate={newDate} />
       <BookingDetailSheet bookingId={detailId} open={detailId !== null} onOpenChange={(o) => !o && setDetailId(null)} />
       <AssignCleanerDialog booking={assignFor} open={assignFor !== null} onOpenChange={(o) => !o && setAssignFor(null)} />
+      <BookingDuplicateDialog booking={duplicateFor} open={duplicateFor !== null} onOpenChange={(o) => !o && setDuplicateFor(null)} />
     </div>
   );
 }

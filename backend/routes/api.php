@@ -147,6 +147,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('dashboard/stats', [AdminDashboardController::class, 'stats']);
         Route::get('dashboard/revenue-chart', [AdminDashboardController::class, 'revenueChart']);
         Route::get('dashboard/bookings-by-service', [AdminDashboardController::class, 'bookingsByService']);
+        Route::get('dashboard/bookings-by-status', [AdminDashboardController::class, 'bookingsByStatus']);
         Route::get('dashboard/today-jobs', [AdminDashboardController::class, 'todayJobs']);
         Route::get('dashboard/top-cleaners', [AdminDashboardController::class, 'topCleaners']);
 
@@ -187,6 +188,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('bookings/export', [AdminBookingController::class, 'export']);
         Route::get('bookings/{booking}', [AdminBookingController::class, 'show']);
         Route::match(['put', 'patch'], 'bookings/{booking}', [AdminBookingController::class, 'update']);
+        Route::post('bookings/{booking}/duplicate', [AdminBookingController::class, 'duplicate']);
         Route::patch('bookings/{booking}/status', [AdminBookingController::class, 'changeStatus']);
         Route::patch('bookings/{booking}/assign', [AdminBookingController::class, 'assign']);
         Route::patch('bookings/{booking}/reschedule/approve', [AdminBookingController::class, 'approveReschedule']);

@@ -84,6 +84,26 @@ class StatsService
     }
 
     /**
+     * Booking counts grouped by status, in workflow order, for the status
+     * breakdown chart. Every status appears even when its count is zero.
+     *
+     * @return array<int, array{status: string, label: string, bookings: int}>
+     */
+    public function bookingsByStatus(): array
+    {
+        $counts = Booking::query()
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        return array_map(fn (BookingStatus $status): array => [
+            'status' => $status->value,
+            'label' => $status->label(),
+            'bookings' => (int) ($counts[$status->value] ?? 0),
+        ], BookingStatus::cases());
+    }
+
+    /**
      * @return \Illuminate\Database\Eloquent\Collection<int, Booking>
      */
     public function todayJobs(): \Illuminate\Database\Eloquent\Collection

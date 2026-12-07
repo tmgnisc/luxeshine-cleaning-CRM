@@ -9,12 +9,19 @@ import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
+<<<<<<< HEAD
 import type { Booking, BookingStatus, Customer, Invoice, PriceType } from "@/lib/types";
 import { ArrowRightLeft, FileText, Mail, MapPin, Pencil, Phone, UserPlus } from "lucide-react";
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
 import { CustomerFormDialog } from "@/components/admin/customer-form-dialog";
 import { RescheduleResolveBox } from "@/components/admin/reschedule-resolve";
+=======
+import type { Booking, BookingStatus, Invoice, PriceType } from "@/lib/types";
+import { ArrowRightLeft, CalendarClock, Check, Copy, FileText, UserPlus, X } from "lucide-react";
+import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
+import { BookingDuplicateDialog } from "@/components/admin/booking-duplicate-dialog";
+>>>>>>> 57432cf (dashboard fix)
 import { QuoteTag } from "@/components/admin/booking-month-calendar";
 import { NotesEditor, saveJobNotes } from "@/components/admin/notes-editor";
 import Link from "next/link";
@@ -41,8 +48,12 @@ export function BookingDetailSheet({
   const qc = useQueryClient();
   const currency = useCurrency();
   const [assignOpen, setAssignOpen] = useState(false);
+<<<<<<< HEAD
   const [editOpen, setEditOpen] = useState(false);
   const [editCustomerOpen, setEditCustomerOpen] = useState(false);
+=======
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+>>>>>>> 57432cf (dashboard fix)
 
   const { data: booking } = useQuery({
     queryKey: ["admin", "booking", bookingId],
@@ -214,6 +225,10 @@ export function BookingDetailSheet({
                 {booking.is_paid ? "Paid" : "Mark paid"}
               </Button>
             </div>
+            <Button variant="outline" className="w-full" onClick={() => setDuplicateOpen(true)}>
+              <Copy className="h-4 w-4" /> Duplicate this booking
+            </Button>
+
             <BookingInvoices bookingId={booking.id} />
 
             <NotesEditor
@@ -252,6 +267,7 @@ export function BookingDetailSheet({
         ) : null}
       </SheetContent>
       <AssignCleanerDialog booking={booking ?? null} open={assignOpen} onOpenChange={setAssignOpen} />
+<<<<<<< HEAD
       <BookingFormDialog open={editOpen} onOpenChange={setEditOpen} editBooking={booking ?? null} />
       {booking?.customer?.id ? (
         <CustomerFormDialog
@@ -261,6 +277,9 @@ export function BookingDetailSheet({
           onSaved={() => invalidate()}
         />
       ) : null}
+=======
+      <BookingDuplicateDialog booking={booking ?? null} open={duplicateOpen} onOpenChange={setDuplicateOpen} />
+>>>>>>> 57432cf (dashboard fix)
     </Sheet>
   );
 }

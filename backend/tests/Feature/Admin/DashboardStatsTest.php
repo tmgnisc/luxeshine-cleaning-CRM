@@ -47,6 +47,36 @@ class DashboardStatsTest extends TestCase
         $this->assertCount(3, $data);
     }
 
+    public function test_bookings_by_status_returns_every_status_in_order_with_counts(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $customer = $this->makeCustomerWithAddress();
+        $service = $this->makeService();
+
+        Booking::factory()->count(2)->create([
+            'customer_id' => $customer->id, 'service_id' => $service->id, 'status' => BookingStatus::Completed,
+        ]);
+        Booking::factory()->create([
+            'customer_id' => $customer->id, 'service_id' => $service->id, 'status' => BookingStatus::InProgress,
+        ]);
+
+        $data = $this->actingAs($admin)
+            ->getJson('/api/v1/admin/dashboard/bookings-by-status')
+            ->assertOk()
+            ->json('data');
+
+        // All five statuses are present, in workflow order, zeros included.
+        $this->assertSame(
+            ['pending', 'confirmed', 'in_progress', 'completed', 'cancelled'],
+            array_column($data, 'status'),
+        );
+        $byStatus = collect($data)->keyBy('status');
+        $this->assertSame(2, $byStatus['completed']['bookings']);
+        $this->assertSame(1, $byStatus['in_progress']['bookings']);
+        $this->assertSame(0, $byStatus['pending']['bookings']);
+        $this->assertSame('In progress', $byStatus['in_progress']['label']);
+    }
+
     public function test_global_search_finds_a_booking_by_reference(): void
     {
         $admin = User::factory()->admin()->create();
