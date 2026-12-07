@@ -26,11 +26,7 @@ import type { Booking, BookingStatus, BookingType, BulkDeleteResult, ScheduleDay
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { addMonths, format } from "date-fns";
-<<<<<<< HEAD
-import { CalendarClock, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
-=======
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
->>>>>>> 57432cf (dashboard fix)
+import { CalendarClock, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
