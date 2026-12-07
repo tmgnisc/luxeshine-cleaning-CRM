@@ -13,6 +13,7 @@ use App\Http\Requests\Admin\ChangeStatusRequest;
 use App\Http\Requests\Admin\StoreBookingRequest;
 use App\Http\Requests\Admin\UpdateBookingRequest;
 use App\Http\Resources\BookingResource;
+use App\Models\Address;
 use App\Models\Booking;
 use App\Models\Cleaner;
 use App\Models\Service;
@@ -82,6 +83,14 @@ class BookingController extends Controller
     public function update(UpdateBookingRequest $request, Booking $booking): JsonResponse
     {
         $data = $request->validated();
+
+        // Changing the booking's address must refresh the frozen snapshot that
+        // the booking detail view renders from — otherwise the edit shows the
+        // old address even though address_id changed.
+        if (array_key_exists('address_id', $data)) {
+            $address = $data['address_id'] !== null ? Address::find($data['address_id']) : null;
+            $data['address_snapshot'] = $address?->toSnapshot();
+        }
 
         if (isset($data['start_time'])) {
             $data['start_time'] = $this->normalizeTime($data['start_time']);

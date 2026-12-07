@@ -39,9 +39,9 @@ const CHART_COLORS = ["#1F4C85", "#3b82f6", "#f59e0b", "#14b8a6", "#8b5cf6", "#e
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "#f59e0b",
-  confirmed: "#22c55e",
-  in_progress: "#3b82f6",
-  completed: "#14b8a6",
+  confirmed: "#3b82f6",
+  in_progress: "#8b5cf6",
+  completed: "#10b981",
   cancelled: "#ef4444",
 };
 

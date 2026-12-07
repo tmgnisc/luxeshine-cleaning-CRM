@@ -105,9 +105,9 @@ function layoutRow(events: PropertyReservation[], rangeStart: Date, dayCount: nu
 
 const STATUS_PILL: Record<Booking["status"], string> = {
   pending: "bg-amber-100 text-amber-900 border-amber-300",
-  confirmed: "bg-green-100 text-green-900 border-green-300",
-  in_progress: "bg-blue-100 text-blue-900 border-blue-300",
-  completed: "bg-teal-100 text-teal-900 border-teal-300",
+  confirmed: "bg-blue-100 text-blue-900 border-blue-300",
+  in_progress: "bg-violet-100 text-violet-900 border-violet-300",
+  completed: "bg-emerald-100 text-emerald-900 border-emerald-300",
   cancelled: "bg-red-50 text-red-700 border-red-200",
 };
 

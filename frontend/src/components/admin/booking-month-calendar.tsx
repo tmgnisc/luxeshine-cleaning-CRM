@@ -13,14 +13,14 @@ import { CalendarPlus, ClipboardList, Home, Plus } from "lucide-react";
 import { useState } from "react";
 
 export const STATUS_DOT: Record<BookingStatus, string> = {
-  pending: "bg-amber-400", confirmed: "bg-green-500", in_progress: "bg-blue-500",
-  completed: "bg-teal-500", cancelled: "bg-red-400",
+  pending: "bg-amber-400", confirmed: "bg-blue-500", in_progress: "bg-violet-500",
+  completed: "bg-emerald-500", cancelled: "bg-red-400",
 };
 const STATUS_CHIP: Record<BookingStatus, string> = {
   pending: "border-amber-400 bg-amber-50 text-amber-900",
-  confirmed: "border-green-500 bg-green-50 text-green-900",
-  in_progress: "border-blue-500 bg-blue-50 text-blue-900",
-  completed: "border-teal-500 bg-teal-50 text-teal-900",
+  confirmed: "border-blue-500 bg-blue-50 text-blue-900",
+  in_progress: "border-violet-500 bg-violet-50 text-violet-900",
+  completed: "border-emerald-500 bg-emerald-50 text-emerald-900",
   cancelled: "border-red-400 bg-red-50 text-red-800 line-through",
 };
 
