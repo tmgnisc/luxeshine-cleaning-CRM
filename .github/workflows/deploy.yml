@@ -1,128 +1,95 @@
 name: Deploy to cPanel
 
-# Builds the Laravel API and Next.js app, ships them to cPanel over SSH (rsync),
-# warms Laravel caches and restarts the Passenger Node app.
+# On every push to main:
+#   1. GitHub builds the Next.js frontend (keeps heavy builds off the shared host).
+#   2. The .next build is copied to the server over SSH.
+#   3. deploy/remote-deploy.sh runs on the server: git reset to this commit,
+#      composer/npm install only if lockfiles changed, Laravel caches, swap in the
+#      new .next, restart Passenger, health-check (auto-rollback of the frontend).
 #
-# DB SAFETY: this workflow NEVER runs migrations or seeders by default. Production
-# data is left untouched. See the "Optional: run pending migrations" step — it is
-# commented out on purpose. Only enable it for a release that adds schema changes,
-# and it still only applies *pending* migrations (never drops or seeds data).
+# Only one secret is required:  CPANEL_SSH_KEY  (private key whose public half is in
+# ~/.ssh/authorized_keys on the server).
+#
+# DB SAFETY: migrations never run on push. Use "Run workflow" with
+# run_migrations = true for a release that ships new migrations (back up first).
 
 on:
   push:
     branches: [main]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      run_migrations:
+        description: "Run pending DB migrations (php artisan migrate --force). Back up the DB first."
+        type: boolean
+        default: false
 
-# Never let two production deploys overlap.
 concurrency:
   group: production-deploy
   cancel-in-progress: false
 
+env:
+  SSH_HOST: s16424.bom1.stableserver.net
+  SSH_PORT: "22"
+  SSH_USER: oneglobe
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ---------- Build backend (Laravel) ----------
-      - name: Setup PHP 8.3
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: pdo_mysql, mbstring, intl, bcmath, zip, gd
-          tools: composer:v2
-
-      - name: Composer install (production, no dev)
-        working-directory: backend
-        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
-
-      # ---------- Build frontend (Next.js) ----------
-      - name: Setup Node 20
+      - name: Setup Node 22 (matches the server's Node app)
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: NPM ci + build
+      - name: Build frontend
         working-directory: frontend
         env:
-          # Build-time public vars (baked into the bundle). Set NEXT_PUBLIC_SITE_NAME
-          # as a repo Variable if you want a custom name; falls back otherwise.
-          NEXT_PUBLIC_SITE_NAME: ${{ vars.NEXT_PUBLIC_SITE_NAME || 'Dust to Done' }}
+          NEXT_TELEMETRY_DISABLED: "1"
         run: |
-          npm ci
+          npm ci --no-audit --no-fund
           npm run build
+          tar --exclude='.next/cache' -czf "$RUNNER_TEMP/next-build.tgz" .next
+          ls -lh "$RUNNER_TEMP/next-build.tgz"
 
-      # ---------- Ship to cPanel over SSH ----------
       - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
         run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.CPANEL_SSH_KEY }}" > ~/.ssh/id_deploy
+          if [ -z "$SSH_KEY" ]; then
+            echo "::error::Repository secret CPANEL_SSH_KEY is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "$SSH_PORT" -H "${{ secrets.CPANEL_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+          if ! ssh-keyscan -T 20 -p "$SSH_PORT" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null; then
+            echo "::error::Cannot reach $SSH_HOST:$SSH_PORT over SSH from GitHub Actions (firewall?)."
+            exit 1
+          fi
+          cat >> ~/.ssh/config <<EOF
+          Host cpanel
+            HostName $SSH_HOST
+            Port $SSH_PORT
+            User $SSH_USER
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            ServerAliveInterval 30
+          EOF
+          ssh cpanel 'echo "SSH OK on $(hostname)"'
 
-      # Backend: deploy code + the CI-built vendor/, but PRESERVE the server's
-      # .env, storage/ (uploads, logs, queue) and bootstrap/cache.
-      - name: Rsync backend
+      - name: Upload frontend build
+        run: scp -q "$RUNNER_TEMP/next-build.tgz" cpanel:.luxeshine-next-build.tgz
+
+      - name: Deploy on server
         run: |
-          rsync -az --delete \
-            --exclude='.env' \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='storage/' \
-            --exclude='public/storage' \
-            --exclude='bootstrap/cache/' \
-            --exclude='tests/' \
-            --exclude='node_modules/' \
-            -e "ssh -p $SSH_PORT -i ~/.ssh/id_deploy" \
-            ./backend/ "${{ secrets.CPANEL_USER }}@${{ secrets.CPANEL_HOST }}:${{ secrets.BACKEND_PATH }}/"
+          ssh cpanel "bash -s -- '${{ github.sha }}' '${{ inputs.run_migrations || false }}'" < deploy/remote-deploy.sh
 
-      # Frontend: deploy the built .next + public + manifests, PRESERVE server .env*.
-      - name: Rsync frontend
-        run: |
-          rsync -az --delete \
-            --exclude='.env' \
-            --exclude='.env.*' \
-            --exclude='.git/' \
-            --exclude='node_modules/' \
-            -e "ssh -p $SSH_PORT -i ~/.ssh/id_deploy" \
-            ./frontend/ "${{ secrets.CPANEL_USER }}@${{ secrets.CPANEL_HOST }}:${{ secrets.FRONTEND_PATH }}/"
-
-      # ---------- Post-deploy on the server ----------
-      - name: Warm Laravel caches, install frontend deps, restart Node app
-        run: |
-          ssh -p "$SSH_PORT" -i ~/.ssh/id_deploy \
-            "${{ secrets.CPANEL_USER }}@${{ secrets.CPANEL_HOST }}" bash -s <<'REMOTE'
-          set -euo pipefail
-
-          BACKEND="${{ secrets.BACKEND_PATH }}"
-          FRONTEND="${{ secrets.FRONTEND_PATH }}"
-
-          # --- Laravel ---
-          cd "$BACKEND"
-          php artisan down || true
-
-          # Optional: run pending migrations (DISABLED by default for DB safety).
-          # Only uncomment for a release that ships NEW migrations. It applies pending
-          # migrations only and never drops or seeds data. Back up the DB first.
-          # php artisan migrate --force
-
-          php artisan storage:link 2>/dev/null || true
-          php artisan config:cache
-          php artisan route:cache
-          php artisan view:cache
-          php artisan queue:restart || true
-          php artisan up
-
-          # --- Next.js (Passenger) ---
-          cd "$FRONTEND"
-          npm ci --omit=dev
-          mkdir -p tmp && touch tmp/restart.txt   # Passenger picks up new code
-          REMOTE
-
-      - name: Done
-        run: echo "Deployed ${{ github.sha }} to cPanel. DB left untouched."
+      - name: Cleanup
+        if: always()
+        run: rm -f ~/.ssh/id_deploy
