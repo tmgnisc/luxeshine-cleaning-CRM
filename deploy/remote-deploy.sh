@@ -11,7 +11,8 @@
 #   frontend/node_modules (CloudLinux symlink), */public/.htaccess, .user.ini, php.ini
 #
 # DB SAFETY: migrations only run when the workflow is started manually with
-# run_migrations=true. Seeders never run.
+# run_migrations=true. Seeders never run. Nothing here truncates, seeds or rewrites data,
+# and backend/.env (DB credentials) is never modified.
 set -euo pipefail
 
 TARGET_SHA="${1:?commit sha required}"
@@ -55,7 +56,8 @@ if [ "$RUN_MIGRATIONS" = "true" ]; then
 fi
 
 $PHP artisan storage:link >/dev/null 2>&1 || true
-$PHP artisan optimize:clear >/dev/null
+# Rebuild config/route/view/event caches. Deliberately NOT optimize:clear / cache:clear:
+# CACHE_STORE=database, so clearing the cache would write to the production DB.
 $PHP artisan optimize
 $PHP artisan queue:restart || true
 $PHP artisan up
