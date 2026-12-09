@@ -29,7 +29,7 @@ class UpdateCustomerRequest extends FormRequest
             'additional_emails.*' => ['email', 'max:190', 'distinct'],
             'additional_phones' => ['nullable', 'array', 'max:10'],
             'additional_phones.*' => ['string', 'max:30', 'distinct'],
-            'email' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($userId)],
+            'email' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($userId)->whereNull('deleted_at')],
             'phone' => ['nullable', 'string', 'max:30'],
             'customer_since' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],

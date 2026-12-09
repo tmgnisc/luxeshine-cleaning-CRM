@@ -21,7 +21,7 @@ class UpdateCleanerRequest extends FormRequest
 
         return [
             'name' => ['sometimes', 'required', 'string', 'max:120'],
-            'email' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($userId)],
+            'email' => ['sometimes', 'required', 'email', 'max:190', Rule::unique('users', 'email')->ignore($userId)->whereNull('deleted_at')],
             'phone' => ['nullable', 'string', 'max:30'],
             'joined_at' => ['nullable', 'date'],
             'bio' => ['nullable', 'string', 'max:1000'],

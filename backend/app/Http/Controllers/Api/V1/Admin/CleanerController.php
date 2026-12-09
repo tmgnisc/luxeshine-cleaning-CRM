@@ -186,8 +186,10 @@ class CleanerController extends Controller
             ], 409);
         }
 
-        $cleaner->user?->update(['is_active' => false]);
+        $user = $cleaner->user;
         $cleaner->delete();
+        // Free the login (and its email) when no other live profile uses it.
+        $user?->releaseIfProfileless();
         $this->activity->log('cleaner.deleted', $cleaner);
 
         return $this->message('Cleaner removed.');
@@ -213,8 +215,9 @@ class CleanerController extends Controller
                     return 'Has upcoming bookings that must be reassigned first.';
                 }
 
-                $cleaner->user?->update(['is_active' => false]);
+                $user = $cleaner->user;
                 $cleaner->delete();
+                $user?->releaseIfProfileless();
 
                 return null;
             },

@@ -18,7 +18,7 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable(['name', 'email', 'phone', 'password', 'role', 'avatar_path', 'is_active', 'last_login_at', 'email_verified_at'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'email_active'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -80,6 +80,22 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isCustomer(): bool
     {
         return $this->role === UserRole::Customer;
+    }
+
+    /**
+     * Release this login once it has no remaining customer or cleaner profiles:
+     * deactivate it and soft-delete it, which frees its email for reuse. A login
+     * shared by several live profiles (the same person's separate sites) is left
+     * untouched so those profiles keep working. Call after deleting a profile.
+     */
+    public function releaseIfProfileless(): void
+    {
+        if ($this->customers()->exists() || $this->cleaner()->exists()) {
+            return;
+        }
+
+        $this->forceFill(['is_active' => false])->save();
+        $this->delete();
     }
 
     public function initials(): string

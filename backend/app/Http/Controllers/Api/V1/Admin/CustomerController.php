@@ -218,8 +218,10 @@ class CustomerController extends Controller
 
     public function destroy(Customer $customer): JsonResponse
     {
-        $customer->user?->update(['is_active' => false]);
+        $user = $customer->user;
         $customer->delete();
+        // Free the login (and its email) when no other live profile uses it.
+        $user?->releaseIfProfileless();
         $this->activity->log('customer.deleted', $customer);
 
         return $this->message('Customer removed.');
@@ -232,8 +234,9 @@ class CustomerController extends Controller
         $result = $this->runBulkDelete(
             Customer::with('user')->whereIn('id', $ids)->get(),
             function (Customer $customer): ?string {
-                $customer->user?->update(['is_active' => false]);
+                $user = $customer->user;
                 $customer->delete();
+                $user?->releaseIfProfileless();
 
                 return null;
             },

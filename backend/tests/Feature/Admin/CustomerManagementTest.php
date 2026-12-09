@@ -225,4 +225,62 @@ class CustomerManagementTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors('email');
     }
+
+    public function test_deleting_a_customer_frees_its_email_for_a_new_account(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $customerId = $this->actingAs($admin)
+            ->postJson('/api/v1/admin/customers', [
+                'name' => 'Jane Doe',
+                'email' => 'jane@acme.test',
+            ])
+            ->assertCreated()
+            ->json('data.id');
+
+        $userId = Customer::findOrFail($customerId)->user_id;
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/v1/admin/customers/{$customerId}")
+            ->assertOk();
+
+        // The login is released (soft-deleted), so nothing live holds the email.
+        $this->assertSoftDeleted('users', ['id' => $userId]);
+
+        // The freed email can now be used for a brand-new account of any type.
+        $this->actingAs($admin)
+            ->postJson('/api/v1/admin/cleaners', [
+                'name' => 'Jane Doe',
+                'email' => 'jane@acme.test',
+            ])
+            ->assertCreated();
+
+        $this->assertSame(1, User::where('email', 'jane@acme.test')->count());
+    }
+
+    public function test_deleting_one_of_two_shared_profiles_keeps_the_shared_login(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        $firstId = $this->actingAs($admin)
+            ->postJson('/api/v1/admin/customers', ['name' => 'Downtown Office', 'email' => 'owner@acme.test'])
+            ->assertCreated()
+            ->json('data.id');
+
+        $secondId = $this->actingAs($admin)
+            ->postJson('/api/v1/admin/customers', ['name' => 'Warehouse Site', 'email' => 'owner@acme.test'])
+            ->assertCreated()
+            ->json('data.id');
+
+        $userId = Customer::findOrFail($firstId)->user_id;
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/v1/admin/customers/{$firstId}")
+            ->assertOk();
+
+        // The second profile still uses the login, so it must stay live.
+        $this->assertNotSoftDeleted('users', ['id' => $userId]);
+        $this->assertDatabaseHas('users', ['id' => $userId, 'is_active' => true]);
+        $this->assertNotSoftDeleted('customers', ['id' => $secondId]);
+    }
 }
