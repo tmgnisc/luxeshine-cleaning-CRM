@@ -23,7 +23,7 @@ class CustomerManagementTest extends TestCase
                 'addresses' => [[
                     'label' => 'Home',
                     'line1' => '12 Lakefront Rd',
-                    'area' => 'Two Mile Bay',
+                    'suburb' => 'Two Mile Bay',
                     'city' => 'Taupō',
                     'is_default' => true,
                 ]],
@@ -43,7 +43,7 @@ class CustomerManagementTest extends TestCase
         $address = $customer->addresses()->create([
             'label' => 'Home',
             'line1' => 'Old Street',
-            'area' => 'Old Area',
+            'suburb' => 'Old Area',
             'city' => 'Old City',
             'is_default' => true,
         ]);
@@ -56,7 +56,7 @@ class CustomerManagementTest extends TestCase
                     'id' => $address->id,
                     'label' => 'Home',
                     'line1' => 'New Street 99',
-                    'area' => 'New Area',
+                    'suburb' => 'New Area',
                     'city' => 'New City',
                     'is_default' => true,
                 ]],
@@ -90,14 +90,14 @@ class CustomerManagementTest extends TestCase
         $admin = User::factory()->admin()->create();
         $customer = Customer::factory()->create();
         $first = $customer->addresses()->create([
-            'label' => 'Home', 'line1' => 'First', 'area' => 'A', 'city' => 'C', 'is_default' => true,
+            'label' => 'Home', 'line1' => 'First', 'suburb' => 'A', 'city' => 'C', 'is_default' => true,
         ]);
 
         // Add a second address flagged default via the update endpoint.
         $this->actingAs($admin)
             ->putJson("/api/v1/admin/customers/{$customer->id}", [
                 'addresses' => [[
-                    'label' => 'Office', 'line1' => 'Second', 'area' => 'A', 'city' => 'C', 'is_default' => true,
+                    'label' => 'Office', 'line1' => 'Second', 'suburb' => 'A', 'city' => 'C', 'is_default' => true,
                 ]],
             ])
             ->assertOk();

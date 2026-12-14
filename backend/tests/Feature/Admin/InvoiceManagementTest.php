@@ -20,7 +20,7 @@ class InvoiceManagementTest extends TestCase
             'nzbn' => '9429041234567',
         ]);
         $customer->addresses()->create([
-            'label' => 'Billing', 'line1' => '1b Sinton Row', 'area' => 'Nukuhau', 'city' => 'Taupō', 'is_default' => true,
+            'label' => 'Billing', 'line1' => '1b Sinton Row', 'suburb' => 'Nukuhau', 'city' => 'Taupō', 'is_default' => true,
         ]);
 
         return $customer;

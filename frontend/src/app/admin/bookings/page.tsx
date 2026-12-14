@@ -5,6 +5,7 @@ import { BookingDetailSheet } from "@/components/admin/booking-detail-sheet";
 import { BookingDuplicateDialog } from "@/components/admin/booking-duplicate-dialog";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
 import { BookingMonthCalendar, monthGridRange, QuoteTag } from "@/components/admin/booking-month-calendar";
+import { BookingTimeGrid } from "@/components/admin/booking-time-grid";
 import { RescheduleRequestsTab } from "@/components/admin/reschedule-requests-tab";
 import { PageHeader } from "@/components/shared/page-header";
 import { Pagination } from "@/components/shared/pagination";
@@ -25,7 +26,8 @@ import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
 import type { Booking, BookingStatus, BookingType, BulkDeleteResult, ScheduleDay } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
-import { addMonths, format } from "date-fns";
+import { addDays, addMonths, addWeeks, eachDayOfInterval, endOfWeek, startOfWeek } from "date-fns";
+import { format } from "date-fns";
 import { CalendarClock, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -44,6 +46,7 @@ export default function AdminBookingsPage() {
   const [newType, setNewType] = useState<BookingType>("work");
   const [newDate, setNewDate] = useState<string | undefined>(undefined);
   const [view, setView] = useState<"calendar" | "table" | "reschedule">("calendar");
+  const [calMode, setCalMode] = useState<"month" | "week" | "day">("month");
   const [typeFilter, setTypeFilter] = useState<"all" | BookingType>("all");
   const [cursor, setCursor] = useState(new Date());
   const [detailId, setDetailId] = useState<number | null>(null);
@@ -66,10 +69,32 @@ export default function AdminBookingsPage() {
   });
 
   // Calendar view: same data source as the schedule, filtered client-side.
-  const grid = monthGridRange(cursor);
+  // The fetched range widens to cover whichever sub-view (month/week/day) is shown.
+  const calRange = useMemo(() => {
+    if (calMode === "week") {
+      return { from: format(startOfWeek(cursor, { weekStartsOn: 1 }), "yyyy-MM-dd"), to: format(endOfWeek(cursor, { weekStartsOn: 1 }), "yyyy-MM-dd") };
+    }
+    if (calMode === "day") {
+      const d = format(cursor, "yyyy-MM-dd");
+      return { from: d, to: d };
+    }
+    const g = monthGridRange(cursor);
+    return { from: g.from, to: g.to };
+  }, [calMode, cursor]);
+
+  const gridDays = useMemo(() => {
+    if (calMode === "week") return eachDayOfInterval({ start: startOfWeek(cursor, { weekStartsOn: 1 }), end: endOfWeek(cursor, { weekStartsOn: 1 }) });
+    if (calMode === "day") return [cursor];
+    return [];
+  }, [calMode, cursor]);
+
+  const stepCalendar = (dir: 1 | -1) => {
+    setCursor((c) => (calMode === "month" ? addMonths(c, dir) : calMode === "week" ? addWeeks(c, dir) : addDays(c, dir)));
+  };
+
   const month = useQuery({
-    queryKey: ["admin", "schedule", grid.from, grid.to],
-    queryFn: () => apiGet<ScheduleDay[]>("admin/schedule", { params: { from: grid.from, to: grid.to } }),
+    queryKey: ["admin", "schedule", calRange.from, calRange.to],
+    queryFn: () => apiGet<ScheduleDay[]>("admin/schedule", { params: { from: calRange.from, to: calRange.to } }),
     enabled: view === "calendar",
   });
   const byDate = useMemo(() => {
@@ -94,6 +119,27 @@ export default function AdminBookingsPage() {
       qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
     },
     onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Could not move this job."),
+  });
+
+  const moveJob = useMutation({
+    mutationFn: ({ id, date, startTime }: { id: number; date: string; startTime: string }) =>
+      apiSend("patch", `admin/bookings/${id}`, { scheduled_date: date, start_time: startTime }),
+    onSuccess: () => {
+      toast.success("Job rescheduled.");
+      qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
+      qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Could not move this job."),
+  });
+
+  const resizeJob = useMutation({
+    mutationFn: ({ id, hours }: { id: number; hours: number }) => apiSend("patch", `admin/bookings/${id}`, { duration_hours: hours }),
+    onSuccess: () => {
+      toast.success("Job duration updated.");
+      qc.invalidateQueries({ queryKey: ["admin", "schedule"] });
+      qc.invalidateQueries({ queryKey: ["admin", "bookings"] });
+    },
+    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Could not update the duration."),
   });
 
   const openNew = (type: BookingType, date?: string) => { setNewType(type); setNewDate(date); setShowNew(true); };
@@ -161,7 +207,13 @@ export default function AdminBookingsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Bookings"
-        subtitle={view === "calendar" ? format(cursor, "MMMM yyyy") : list.data ? `${list.data.data.length} of ${list.data.meta.total} bookings shown` : "Manage all bookings"}
+        subtitle={view === "calendar"
+          ? (calMode === "day"
+            ? format(cursor, "EEEE, d MMMM yyyy")
+            : calMode === "week"
+              ? `${format(startOfWeek(cursor, { weekStartsOn: 1 }), "d MMM")} – ${format(endOfWeek(cursor, { weekStartsOn: 1 }), "d MMM yyyy")}`
+              : format(cursor, "MMMM yyyy"))
+          : list.data ? `${list.data.data.length} of ${list.data.meta.total} bookings shown` : "Manage all bookings"}
         actions={
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
@@ -181,9 +233,21 @@ export default function AdminBookingsPage() {
             </div>
             {view === "calendar" ? (
               <>
-                <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, -1))}><ChevronLeft className="h-4 w-4" /></Button>
+                <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                  {(["month", "week", "day"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setCalMode(m)}
+                      className={cn("rounded-md px-2.5 py-1.5 text-sm font-medium capitalize transition", calMode === m ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+                <Button variant="outline" size="icon" onClick={() => stepCalendar(-1)}><ChevronLeft className="h-4 w-4" /></Button>
                 <Button variant="outline" size="sm" onClick={() => setCursor(new Date())}>Today</Button>
-                <Button variant="outline" size="icon" onClick={() => setCursor(addMonths(cursor, 1))}><ChevronRight className="h-4 w-4" /></Button>
+                <Button variant="outline" size="icon" onClick={() => stepCalendar(1)}><ChevronRight className="h-4 w-4" /></Button>
               </>
             ) : view === "table" ? (
               <Button variant="outline" onClick={exportCsv}>
@@ -245,13 +309,24 @@ export default function AdminBookingsPage() {
       {view === "reschedule" ? (
         <RescheduleRequestsTab onOpenBooking={setDetailId} />
       ) : view === "calendar" ? (
-        <BookingMonthCalendar
-          cursor={cursor}
-          byDate={byDate}
-          onBookingClick={setDetailId}
-          onCreate={(date) => openNew("work", date)}
-          onReschedule={(id, date) => reschedule.mutate({ id, date })}
-        />
+        calMode === "month" ? (
+          <BookingMonthCalendar
+            cursor={cursor}
+            byDate={byDate}
+            onBookingClick={setDetailId}
+            onCreate={(date) => openNew("work", date)}
+            onReschedule={(id, date) => reschedule.mutate({ id, date })}
+          />
+        ) : (
+          <BookingTimeGrid
+            days={gridDays}
+            byDate={byDate}
+            onBookingClick={setDetailId}
+            onMove={(id, date, startTime) => moveJob.mutate({ id, date, startTime })}
+            onResize={(id, hours) => resizeJob.mutate({ id, hours })}
+            onCreate={(date) => openNew("work", date)}
+          />
+        )
       ) : list.isLoading ? (
         <LoadingRows />
       ) : list.isError ? (

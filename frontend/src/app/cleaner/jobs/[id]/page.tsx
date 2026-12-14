@@ -5,7 +5,7 @@ import { LoadingCards } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiGet, apiSend } from "@/lib/api";
-import { formatDate, formatTime } from "@/lib/format";
+import { formatDate, formatTime24 } from "@/lib/format";
 import type { Booking } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MapPin, Phone } from "lucide-react";
@@ -27,7 +27,8 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
   if (isLoading || !j) return <LoadingCards count={1} />;
 
   const addr = j.address_snapshot;
-  const mapsQuery = addr ? encodeURIComponent(`${addr.line1}, ${addr.area}, ${addr.city}`) : "";
+  const addrLine = addr ? [addr.line1, addr.suburb ?? addr.area, addr.city, addr.postal_code].filter(Boolean).join(", ") : "";
+  const mapsQuery = addr ? encodeURIComponent(addrLine) : "";
 
   return (
     <div className="space-y-6">
@@ -36,7 +37,7 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2"><h1 className="text-2xl font-semibold">{j.service?.name}</h1><BookingStatusBadge status={j.status} /></div>
-          <p className="text-sm text-muted-foreground">{formatDate(j.scheduled_date)} · {formatTime(j.start_time)}–{formatTime(j.end_time)}</p>
+          <p className="text-sm text-muted-foreground">{formatDate(j.scheduled_date)} · {formatTime24(j.start_time)}–{formatTime24(j.end_time)}</p>
         </div>
       </div>
 
@@ -49,7 +50,7 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
           ) : null}
           {addr ? (
             <a href={`https://www.google.com/maps/search/?api=1&query=${mapsQuery}`} target="_blank" rel="noopener noreferrer" className="flex items-start gap-2 text-primary">
-              <MapPin className="mt-0.5 h-4 w-4" /> {addr.line1}, {addr.area}, {addr.city}
+              <MapPin className="mt-0.5 h-4 w-4" /> {addrLine}
             </a>
           ) : null}
           {j.customer_notes ? (

@@ -14,7 +14,7 @@ import { MapPin, Pencil, Star, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-const EMPTY = { label: "Home", line1: "", line2: "", area: "", city: "Auckland", access_instructions: "" };
+const EMPTY = { label: "Home", line1: "", line2: "", suburb: "", city: "Auckland", postal_code: "", access_instructions: "" };
 
 export default function AddressesPage() {
   const qc = useQueryClient();
@@ -34,7 +34,7 @@ export default function AddressesPage() {
   const setDefault = useMutation({ mutationFn: (id: number) => apiSend("post", `customer/addresses/${id}/default`), onSuccess: invalidate });
 
   const openNew = () => { setEditing(null); setForm(EMPTY); setShow(true); };
-  const openEdit = (a: Address) => { setEditing(a); setForm({ label: a.label, line1: a.line1, line2: a.line2 ?? "", area: a.area, city: a.city, access_instructions: a.access_instructions ?? "" }); setShow(true); };
+  const openEdit = (a: Address) => { setEditing(a); setForm({ label: a.label, line1: a.line1, line2: a.line2 ?? "", suburb: a.suburb ?? "", city: a.city, postal_code: a.postal_code ?? "", access_instructions: a.access_instructions ?? "" }); setShow(true); };
 
   return (
     <div className="space-y-5">
@@ -62,7 +62,7 @@ export default function AddressesPage() {
                     <Button size="icon" variant="ghost" className="text-destructive" onClick={() => { if (confirm("Remove this address?")) remove.mutate(a.id); }}><Trash2 className="h-4 w-4" /></Button>
                   </div>
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">{a.line1}{a.line2 ? `, ${a.line2}` : ""}, {a.area}, {a.city}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{[a.line1, a.line2, a.suburb, a.city, a.postal_code].filter(Boolean).join(", ")}</p>
                 {!a.is_default ? <Button size="sm" variant="ghost" className="mt-3 text-primary" onClick={() => setDefault.mutate(a.id)}><Star className="h-3.5 w-3.5" /> Set as default</Button> : null}
               </CardContent>
             </Card>
@@ -76,16 +76,19 @@ export default function AddressesPage() {
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5"><Label>Label</Label><Input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></div>
-              <div className="space-y-1.5"><Label>Area</Label><Input value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} /></div>
+              <div className="space-y-1.5"><Label>Suburb (optional)</Label><Input value={form.suburb} onChange={(e) => setForm({ ...form, suburb: e.target.value })} /></div>
             </div>
             <div className="space-y-1.5"><Label>Address line 1</Label><Input value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></div>
             <div className="space-y-1.5"><Label>Address line 2 (optional)</Label><Input value={form.line2} onChange={(e) => setForm({ ...form, line2: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>City</Label><CitySelect value={form.city} onChange={(v) => setForm({ ...form, city: v })} /></div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5"><Label>City</Label><CitySelect value={form.city} onChange={(v) => setForm({ ...form, city: v })} /></div>
+              <div className="space-y-1.5"><Label>Postal code (optional)</Label><Input value={form.postal_code} onChange={(e) => setForm({ ...form, postal_code: e.target.value })} /></div>
+            </div>
             <div className="space-y-1.5"><Label>Access instructions (optional)</Label><Input value={form.access_instructions} onChange={(e) => setForm({ ...form, access_instructions: e.target.value })} /></div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShow(false)}>Cancel</Button>
-            <Button onClick={() => save.mutate()} disabled={save.isPending || !form.line1 || !form.area}>Save</Button>
+            <Button onClick={() => save.mutate()} disabled={save.isPending || !form.line1 || !form.city}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

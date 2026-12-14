@@ -37,7 +37,7 @@ class GuestBookingTest extends TestCase
             'customer_notes' => 'Front door code 1234',
             'address' => [
                 'line1' => '10 Queen Street',
-                'area' => 'CBD',
+                'suburb' => 'CBD',
                 'city' => 'Auckland',
             ],
         ], $overrides);

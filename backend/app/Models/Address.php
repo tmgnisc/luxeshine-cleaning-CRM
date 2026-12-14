@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 #[Fillable([
-    'customer_id', 'label', 'line1', 'line2', 'area', 'city', 'access_instructions', 'is_default',
+    'customer_id', 'label', 'line1', 'line2', 'suburb', 'city', 'postal_code', 'access_instructions', 'is_default',
 ])]
 class Address extends Model
 {
@@ -38,8 +38,9 @@ class Address extends Model
             'label' => $this->label,
             'line1' => $this->line1,
             'line2' => $this->line2,
-            'area' => $this->area,
+            'suburb' => $this->suburb,
             'city' => $this->city,
+            'postal_code' => $this->postal_code,
             'access_instructions' => $this->access_instructions,
         ];
     }

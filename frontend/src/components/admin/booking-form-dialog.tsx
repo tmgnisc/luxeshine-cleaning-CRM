@@ -564,7 +564,7 @@ export function BookingFormDialog({
 }
 
 function fullAddress(a: Address): string {
-  return [a.line1, a.line2, a.area, a.city].filter((part) => part && part.trim()).join(", ");
+  return [a.line1, a.line2, a.suburb, a.city, a.postal_code].filter((part) => part && part.trim()).join(", ");
 }
 
 function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {

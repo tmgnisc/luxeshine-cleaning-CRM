@@ -67,6 +67,38 @@ class PricingModeTest extends TestCase
         ]);
     }
 
+    public function test_an_admin_edited_price_is_hidden_from_the_customer_but_visible_to_the_admin(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $service = $this->makeService();
+        $customer = $this->makeCustomerWithAddress();
+        $address = $customer->addresses->first();
+
+        $bookingId = $this->actingAs($admin)
+            ->postJson('/api/v1/admin/bookings', array_merge(
+                $this->basePayload($service->id, $customer->id, $address->id),
+                ['price_type' => Booking::PRICE_FIXED, 'total_price' => 250],
+            ))
+            ->assertCreated()
+            ->json('data.id');
+
+        // The admin still sees the real figure.
+        $this->actingAs($admin)
+            ->getJson("/api/v1/admin/bookings/{$bookingId}")
+            ->assertOk()
+            ->assertJsonPath('data.total_price', 250)
+            ->assertJsonPath('data.price_overridden', true);
+
+        // The customer must not see the hand-set amount at all.
+        $this->actingAs($customer->user)
+            ->getJson("/api/v1/customer/bookings/{$bookingId}")
+            ->assertOk()
+            ->assertJsonPath('data.total_price', null)
+            ->assertJsonPath('data.price_per_hour', null)
+            ->assertJsonPath('data.price_overridden', false)
+            ->assertJsonPath('data.price_type', Booking::PRICE_TBD);
+    }
+
     public function test_a_tbd_booking_is_created_with_a_zero_price_until_completion(): void
     {
         $admin = User::factory()->admin()->create();

@@ -307,8 +307,10 @@ class BookingNotification extends Notification implements ShouldQueue
         $parts = array_filter([
             $snapshot['line1'] ?? null,
             $snapshot['line2'] ?? null,
-            $snapshot['area'] ?? null,
+            // `area` is the pre-rename key kept on historical snapshots.
+            $snapshot['suburb'] ?? $snapshot['area'] ?? null,
             $snapshot['city'] ?? null,
+            $snapshot['postal_code'] ?? null,
         ]);
 
         return $parts === [] ? null : implode(', ', $parts);

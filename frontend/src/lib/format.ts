@@ -36,6 +36,15 @@ export function formatTime(time?: string | null): string {
   return `${twelve}:${m ?? "00"} ${suffix}`;
 }
 
+/** 24-hour clock (e.g. "08:00", "17:30") — used in the staff/cleaner portal. */
+export function formatTime24(time?: string | null): string {
+  if (!time) return "—";
+  const [h, m] = time.split(":");
+  const hour = Number(h);
+  if (Number.isNaN(hour)) return time;
+  return `${String(hour).padStart(2, "0")}:${(m ?? "00").slice(0, 2)}`;
+}
+
 export function formatDateTime(date?: string | null): string {
   if (!date) return "—";
   try {

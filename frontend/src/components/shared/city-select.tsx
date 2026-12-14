@@ -1,13 +1,12 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NZ_CITIES } from "@/lib/nz-cities";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import { Check, ChevronsUpDown } from "lucide-react";
+import { useState } from "react";
 
 interface CitySelectProps {
   value: string;
@@ -18,25 +17,77 @@ interface CitySelectProps {
 }
 
 /**
- * A dropdown of New Zealand cities/towns. Any existing value that isn't in the
- * canonical list (e.g. legacy data) is preserved as its own option so editing
- * never silently drops it.
+ * A searchable combobox of New Zealand cities/towns. You can type to filter the
+ * list and pick a suggestion, or type any value and commit it (Enter or the
+ * "Use …" option) — so places not in the canonical list are still accepted.
  */
-export function CitySelect({ value, onChange, id, placeholder = "Select a city", disabled }: CitySelectProps) {
-  const options = value && !NZ_CITIES.includes(value) ? [value, ...NZ_CITIES] : NZ_CITIES;
+export function CitySelect({ value, onChange, id, placeholder = "Select or type a city", disabled }: CitySelectProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  const q = query.trim();
+  const filtered = NZ_CITIES.filter((c) => c.toLowerCase().includes(q.toLowerCase()));
+  const canAdd = q.length > 0 && !NZ_CITIES.some((c) => c.toLowerCase() === q.toLowerCase());
+
+  const commit = (v: string) => {
+    onChange(v);
+    setQuery("");
+    setOpen(false);
+  };
 
   return (
-    <Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent className="max-h-72">
-        {options.map((city) => (
-          <SelectItem key={city} value={city}>
-            {city}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQuery(""); }}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          id={id}
+          disabled={disabled}
+          role="combobox"
+          aria-expanded={open}
+          className={cn("w-full justify-between font-normal", !value && "text-muted-foreground")}
+        >
+          <span className="truncate">{value || placeholder}</span>
+          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+        <div className="border-b p-2">
+          <Input
+            autoFocus
+            value={query}
+            placeholder="Search or type a city…"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && q) { e.preventDefault(); commit(q); } }}
+          />
+        </div>
+        <div className="max-h-60 overflow-y-auto p-1">
+          {canAdd ? (
+            <button
+              type="button"
+              onClick={() => commit(q)}
+              className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+            >
+              Use “{q}”
+            </button>
+          ) : null}
+          {filtered.length === 0 && !canAdd ? (
+            <p className="px-2 py-6 text-center text-sm text-muted-foreground">No cities found.</p>
+          ) : (
+            filtered.map((city) => (
+              <button
+                key={city}
+                type="button"
+                onClick={() => commit(city)}
+                className="flex w-full items-center justify-between rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+              >
+                <span className="truncate">{city}</span>
+                {value === city ? <Check className="h-4 w-4 shrink-0" /> : null}
+              </button>
+            ))
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

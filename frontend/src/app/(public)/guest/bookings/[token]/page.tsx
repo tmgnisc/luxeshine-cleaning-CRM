@@ -90,7 +90,7 @@ export default function GuestBookingPage({ params }: { params: Promise<{ token: 
           <CardContent className="space-y-2 text-sm">
             <Row label="Date" value={`${formatDate(b.scheduled_date)} at ${formatTime(b.start_time)}`} />
             <Row label="Cleaner" value={b.cleaner?.name ?? "To be assigned"} />
-            <Row label="Address" value={b.address_snapshot ? [b.address_snapshot.line1, b.address_snapshot.area, b.address_snapshot.city].filter(Boolean).join(", ") : "—"} />
+            <Row label="Address" value={b.address_snapshot ? [b.address_snapshot.line1, b.address_snapshot.suburb ?? b.address_snapshot.area, b.address_snapshot.city, b.address_snapshot.postal_code].filter(Boolean).join(", ") : "—"} />
             <Row label="Total" value={b.price_type === "tbd" ? "To be confirmed on completion" : `${currency(b.total_price)}${b.price_type === "estimate" ? " (estimated)" : ""}`} />
             <Row label="Payment" value={b.is_paid ? "Paid" : "Payable on completion"} />
             {b.customer_notes ? <Row label="Your notes" value={b.customer_notes} /> : null}

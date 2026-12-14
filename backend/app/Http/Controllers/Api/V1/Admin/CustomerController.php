@@ -193,8 +193,9 @@ class CustomerController extends Controller
                 'label' => $address['label'],
                 'line1' => $address['line1'],
                 'line2' => $address['line2'] ?? null,
-                'area' => $address['area'],
+                'suburb' => $address['suburb'] ?? null,
                 'city' => $address['city'],
+                'postal_code' => $address['postal_code'] ?? null,
                 'access_instructions' => $address['access_instructions'] ?? null,
             ];
 

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { apiGet, apiSend } from "@/lib/api";
-import { formatTime } from "@/lib/format";
+import { formatTime24 } from "@/lib/format";
 import type { Booking } from "@/lib/types";
 import { useAuth } from "@/providers/auth-provider";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -72,11 +72,11 @@ export default function CleanerDashboardPage() {
               <div key={j.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold tabular-nums">{formatTime(j.start_time)}</span>
+                    <span className="font-semibold tabular-nums">{formatTime24(j.start_time)}</span>
                     <span className="font-medium">{j.service?.name}</span>
                     <BookingStatusBadge status={j.status} />
                   </div>
-                  <p className="text-sm text-muted-foreground">{j.customer?.name} · {j.address_snapshot?.area}</p>
+                  <p className="text-sm text-muted-foreground">{j.customer?.name} · {j.address_snapshot?.suburb ?? j.address_snapshot?.area}</p>
                 </div>
                 <div className="flex gap-2">
                   <Button asChild variant="outline" size="sm"><Link href={`/cleaner/jobs/${j.id}`}>Details</Link></Button>

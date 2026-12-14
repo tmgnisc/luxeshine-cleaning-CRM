@@ -16,6 +16,14 @@ class BookingResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $viewer = $request->user();
+        // A price an admin set by hand (price_overridden) is internal: customers
+        // and guests must not see the amount. Staff — admins and the assigned
+        // cleaner — still see it. Guests have no authenticated user.
+        $hidePrice = $this->price_overridden
+            && ! ($viewer?->isAdministrative() ?? false)
+            && ! ($viewer?->isCleaner() ?? false);
+
         return [
             'id' => $this->id,
             'reference' => $this->reference,
@@ -27,10 +35,10 @@ class BookingResource extends JsonResource
             'start_time' => substr((string) $this->start_time, 0, 5),
             'end_time' => substr((string) $this->end_time, 0, 5),
             'duration_hours' => (float) $this->duration_hours,
-            'price_per_hour' => (float) $this->price_per_hour,
-            'total_price' => (float) $this->total_price,
-            'price_overridden' => $this->price_overridden,
-            'price_type' => $this->price_type ?? 'hourly',
+            'price_per_hour' => $hidePrice ? null : (float) $this->price_per_hour,
+            'total_price' => $hidePrice ? null : (float) $this->total_price,
+            'price_overridden' => $hidePrice ? false : $this->price_overridden,
+            'price_type' => $hidePrice ? Booking::PRICE_TBD : ($this->price_type ?? 'hourly'),
             'is_paid' => $this->is_paid,
             'paid_at' => $this->paid_at?->toIso8601String(),
             'customer_notes' => $this->customer_notes,
@@ -74,8 +82,8 @@ class BookingResource extends JsonResource
                 'name' => $service->name,
                 'slug' => $service->slug,
                 'duration_hours' => (float) $service->pivot->duration_hours,
-                'price_per_hour' => (float) $service->pivot->price_per_hour,
-                'line_total' => (float) $service->pivot->line_total,
+                'price_per_hour' => $hidePrice ? null : (float) $service->pivot->price_per_hour,
+                'line_total' => $hidePrice ? null : (float) $service->pivot->line_total,
             ])->values()),
             'cleaner' => $this->whenLoaded('cleaner', fn () => $this->cleaner ? [
                 'id' => $this->cleaner->id,

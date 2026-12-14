@@ -132,7 +132,7 @@ class InvoiceService
         $address = $customer->addresses->firstWhere('is_default', true) ?? $customer->addresses->first();
         $lines = [];
         if ($address) {
-            $locality = trim(implode(', ', array_filter([$address->area, $address->city])));
+            $locality = trim(implode(', ', array_filter([$address->suburb, $address->city, $address->postal_code])));
             $lines = array_values(array_filter([$address->line1, $address->line2, $locality, 'New Zealand']));
         }
 

@@ -4,7 +4,7 @@ import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { formatDate, formatTime } from "@/lib/format";
+import { formatDate, formatTime, formatTime24 } from "@/lib/format";
 import { BOOKING_STATUS } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { Booking, BookingStatus, CalendarEvent } from "@/lib/types";
@@ -51,16 +51,21 @@ export function BookingMonthCalendar({
   onCreate,
   onReschedule,
   onDayClick,
+  time24 = false,
 }: {
   cursor: Date;
   byDate: Map<string, Booking[]>;
   eventsByDate?: Map<string, CalendarEvent[]>;
   onBookingClick: (id: number) => void;
-  onCreate: (date: string) => void;
+  /** Omit to hide all "create a booking" affordances (e.g. the cleaner portal). */
+  onCreate?: (date: string) => void;
   onReschedule?: (id: number, date: string) => void;
   /** Override the built-in day panel (e.g. to show Airbnb stays too). */
   onDayClick?: (date: string) => void;
+  /** Render times on a 24-hour clock (used in the staff/cleaner portal). */
+  time24?: boolean;
 }) {
+  const ft = time24 ? formatTime24 : formatTime;
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const { start, end } = monthGridRange(cursor);
@@ -86,7 +91,9 @@ export function BookingMonthCalendar({
   return (
     <>
       <p className="hidden text-xs text-muted-foreground sm:block">
-        Tip: drag a job to another day to reschedule it, click the <Plus className="inline h-3 w-3" /> on a day to create a booking, or click a job to open it.
+        {onCreate
+          ? <>Tip: drag a job to another day to reschedule it, click the <Plus className="inline h-3 w-3" /> on a day to create a booking, or click a job to open it.</>
+          : "Tip: click a day to see its jobs, or click a job to open it."}
       </p>
 
       <Card className="overflow-hidden rounded-2xl">
@@ -117,14 +124,16 @@ export function BookingMonthCalendar({
                   <span className={cn("text-sm", isToday && "flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground")}>
                     {format(day, "d")}
                   </span>
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); onCreate(key); }}
-                    title="Create a booking on this day"
-                    className="hidden h-5 w-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 sm:flex"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
+                  {onCreate ? (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onCreate(key); }}
+                      title="Create a booking on this day"
+                      className="hidden h-5 w-5 items-center justify-center rounded-md text-muted-foreground opacity-0 transition hover:bg-primary hover:text-primary-foreground group-hover:opacity-100 sm:flex"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
                 </div>
                 {/* Phones: compact dots */}
                 {items.length + dayEvents.length > 0 ? (
@@ -158,13 +167,13 @@ export function BookingMonthCalendar({
                       draggable={!!onReschedule}
                       onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData("text/plain", String(b.id)); e.dataTransfer.effectAllowed = "move"; }}
                       onClick={(e) => { e.stopPropagation(); onBookingClick(b.id); }}
-                      title={`${b.booking_type === "quote" ? "Quote visit · " : ""}${formatTime(b.start_time)} · ${b.service?.name ?? ""} — ${b.customer?.name ?? ""}`}
+                      title={`${b.booking_type === "quote" ? "Quote visit · " : ""}${ft(b.start_time)} · ${b.service?.name ?? ""} — ${b.customer?.name ?? ""}`}
                       className={cn(
                         "flex w-full items-center gap-1 truncate rounded-md border-l-2 px-1.5 py-0.5 text-left text-[11px] leading-tight",
                         b.booking_type === "quote" ? "border-dashed border-violet-500 bg-violet-50 text-violet-900" : STATUS_CHIP[b.status],
                       )}
                     >
-                      <span className="font-medium">{formatTime(b.start_time)}</span>
+                      <span className="font-medium">{ft(b.start_time)}</span>
                       {b.booking_type === "quote" ? <QuoteTag /> : null}
                       <span className="truncate">{b.customer?.name ?? b.service?.name}</span>
                     </button>
@@ -202,13 +211,15 @@ export function BookingMonthCalendar({
         <SheetContent className="w-full overflow-y-auto sm:max-w-md">
           <SheetHeader><SheetTitle>{selected ? formatDate(selected, "EEEE, d MMM yyyy") : ""}</SheetTitle></SheetHeader>
           <div className="space-y-2 py-4">
-            <Button className="h-11 w-full" onClick={() => { if (selected) onCreate(selected); setSelected(null); }}>
-              <CalendarPlus className="h-4 w-4" /> Create a booking on this day
-            </Button>
+            {onCreate ? (
+              <Button className="h-11 w-full" onClick={() => { if (selected) onCreate(selected); setSelected(null); }}>
+                <CalendarPlus className="h-4 w-4" /> Create a booking on this day
+              </Button>
+            ) : null}
             {selectedBookings.length === 0 ? (
               <p className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted-foreground"><ClipboardList className="h-5 w-5" />No jobs scheduled.</p>
             ) : (
-              selectedBookings.map((b) => <DayBookingRow key={b.id} booking={b} onClick={() => { onBookingClick(b.id); setSelected(null); }} />)
+              selectedBookings.map((b) => <DayBookingRow key={b.id} booking={b} time24={time24} onClick={() => { onBookingClick(b.id); setSelected(null); }} />)
             )}
           </div>
         </SheetContent>
@@ -217,12 +228,12 @@ export function BookingMonthCalendar({
   );
 }
 
-export function DayBookingRow({ booking: b, onClick }: { booking: Booking; onClick: () => void }) {
+export function DayBookingRow({ booking: b, onClick, time24 = false }: { booking: Booking; onClick: () => void; time24?: boolean }) {
   return (
     <button onClick={onClick} className="w-full rounded-xl border px-3 py-3 text-left text-sm transition-colors hover:bg-muted/40">
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 font-medium">
-          {formatTime(b.start_time)} · {b.service?.name}
+          {(time24 ? formatTime24 : formatTime)(b.start_time)} · {b.service?.name}
           {b.booking_type === "quote" ? <QuoteTag /> : null}
         </span>
         <BookingStatusBadge status={b.status} />

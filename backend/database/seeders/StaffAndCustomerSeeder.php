@@ -89,11 +89,11 @@ class StaffAndCustomerSeeder extends Seeder
 
         // --- Customers --------------------------------------------------------
         $customers = [
-            ['name' => 'Fatima Al Marri', 'email' => 'customer@dusttodone.test', 'area' => 'Dubai Marina'],
-            ['name' => 'Youssef Rahman', 'email' => 'youssef@example.test', 'area' => 'Downtown'],
-            ['name' => 'Noor Salem', 'email' => 'noor@example.test', 'area' => 'JLT'],
-            ['name' => 'Karim Toufik', 'email' => 'karim@example.test', 'area' => 'Palm Jumeirah'],
-            ['name' => 'Layla Hamdan', 'email' => 'layla@example.test', 'area' => 'Arabian Ranches'],
+            ['name' => 'Fatima Al Marri', 'email' => 'customer@dusttodone.test', 'suburb' => 'Dubai Marina'],
+            ['name' => 'Youssef Rahman', 'email' => 'youssef@example.test', 'suburb' => 'Downtown'],
+            ['name' => 'Noor Salem', 'email' => 'noor@example.test', 'suburb' => 'JLT'],
+            ['name' => 'Karim Toufik', 'email' => 'karim@example.test', 'suburb' => 'Palm Jumeirah'],
+            ['name' => 'Layla Hamdan', 'email' => 'layla@example.test', 'suburb' => 'Arabian Ranches'],
         ];
 
         foreach ($customers as $data) {
@@ -119,7 +119,7 @@ class StaffAndCustomerSeeder extends Seeder
                     'customer_id' => $customer->id,
                     'label' => 'Home',
                     'line1' => fake()->buildingNumber().' '.fake()->streetName(),
-                    'area' => $data['area'],
+                    'suburb' => $data['suburb'],
                     'city' => 'Dubai',
                     'is_default' => true,
                 ]);
@@ -129,7 +129,7 @@ class StaffAndCustomerSeeder extends Seeder
                         'customer_id' => $customer->id,
                         'label' => 'Office',
                         'line1' => fake()->buildingNumber().' '.fake()->streetName(),
-                        'area' => 'Business Bay',
+                        'suburb' => 'Business Bay',
                         'city' => 'Dubai',
                         'is_default' => false,
                     ]);

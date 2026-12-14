@@ -23,8 +23,9 @@ type AddressFields = {
   label: string;
   line1: string;
   line2: string;
-  area: string;
+  suburb: string;
   city: string;
+  postal_code: string;
   access_instructions: string;
 };
 
@@ -47,7 +48,7 @@ type FormState = {
   shipping: AddressFields;
 };
 
-const emptyAddress = (label: string): AddressFields => ({ label, line1: "", line2: "", area: "", city: "", access_instructions: "" });
+const emptyAddress = (label: string): AddressFields => ({ label, line1: "", line2: "", suburb: "", city: "", postal_code: "", access_instructions: "" });
 
 const EMPTY: FormState = {
   entity_type: "company",
@@ -65,8 +66,9 @@ function toFields(a: Address | undefined, fallbackLabel: string): AddressFields 
     label: a.label ?? fallbackLabel,
     line1: a.line1 ?? "",
     line2: a.line2 ?? "",
-    area: a.area ?? "",
+    suburb: a.suburb ?? "",
     city: a.city ?? "",
+    postal_code: a.postal_code ?? "",
     access_instructions: a.access_instructions ?? "",
   };
 }
@@ -77,15 +79,16 @@ function toPayload(a: AddressFields, isDefault: boolean) {
     label: a.label || (isDefault ? "Billing" : SHIPPING_LABEL),
     line1: a.line1,
     line2: a.line2 || null,
-    area: a.area,
+    suburb: a.suburb || null,
     city: a.city,
+    postal_code: a.postal_code || null,
     access_instructions: a.access_instructions || null,
     is_default: isDefault,
   };
 }
 
 const filled = (a: AddressFields) => a.line1.trim() !== "";
-const incomplete = (a: AddressFields) => filled(a) && (a.area.trim() === "" || a.city.trim() === "");
+const incomplete = (a: AddressFields) => filled(a) && a.city.trim() === "";
 
 /** Collapsible section, styled like an accounting-app "create contact" panel. */
 function Section({ title, defaultOpen = false, children }: { title: string; defaultOpen?: boolean; children: ReactNode }) {
@@ -112,8 +115,9 @@ function AddressInputs({ value, onChange, showAccess }: { value: AddressFields; 
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div className="space-y-1.5 sm:col-span-2"><Label>Address line 1</Label><Input value={value.line1} onChange={(e) => set("line1", e.target.value)} placeholder="Street address" /></div>
       <div className="space-y-1.5 sm:col-span-2"><Label>Address line 2</Label><Input value={value.line2} onChange={(e) => set("line2", e.target.value)} placeholder="Apartment, unit (optional)" /></div>
-      <div className="space-y-1.5"><Label>Area / suburb</Label><Input value={value.area} onChange={(e) => set("area", e.target.value)} /></div>
+      <div className="space-y-1.5"><Label>Suburb</Label><Input value={value.suburb} onChange={(e) => set("suburb", e.target.value)} placeholder="Optional" /></div>
       <div className="space-y-1.5"><Label>City / town</Label><CitySelect value={value.city} onChange={(v) => set("city", v)} /></div>
+      <div className="space-y-1.5"><Label>Postal code</Label><Input value={value.postal_code} onChange={(e) => set("postal_code", e.target.value)} placeholder="Optional" /></div>
       {showAccess ? (
         <div className="space-y-1.5 sm:col-span-2"><Label>Access instructions</Label><Textarea rows={2} value={value.access_instructions} onChange={(e) => set("access_instructions", e.target.value)} placeholder="Gate code, parking, pets… (optional)" /></div>
       ) : null}

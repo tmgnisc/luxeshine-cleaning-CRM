@@ -310,7 +310,7 @@ export function InvoiceEditor({
                   <p className="text-sm text-muted-foreground">Billing address</p>
                   {billingAddress ? (
                     <p className="whitespace-pre-line text-sm">
-                      {[billingAddress.line1, billingAddress.line2, [billingAddress.area, billingAddress.city].filter(Boolean).join(" "), "New Zealand"].filter(Boolean).join("\n")}
+                      {[billingAddress.line1, billingAddress.line2, [billingAddress.suburb, billingAddress.city, billingAddress.postal_code].filter(Boolean).join(" "), "New Zealand"].filter(Boolean).join("\n")}
                     </p>
                   ) : (
                     <p className="text-sm text-muted-foreground">No address on file — add one from Customers → Edit.</p>

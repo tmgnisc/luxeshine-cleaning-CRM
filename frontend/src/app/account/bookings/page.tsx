@@ -53,7 +53,7 @@ export default function AccountBookingsPage() {
                     <BookingStatusBadge status={b.status} />
                   </div>
                   <p className="text-sm text-muted-foreground">{formatDate(b.scheduled_date)} at {formatTime(b.start_time)} · {b.reference}</p>
-                  <p className="text-sm text-muted-foreground">{currency(b.total_price)}{b.cleaner?.name ? ` · ${b.cleaner.name}` : ""}</p>
+                  <p className="text-sm text-muted-foreground">{b.price_type === "tbd" ? "Price to be confirmed" : currency(b.total_price)}{b.cleaner?.name ? ` · ${b.cleaner.name}` : ""}</p>
                 </div>
                 <Button asChild variant="outline" size="sm"><Link href={`/account/bookings/${b.id}`}>Details</Link></Button>
               </CardContent>

@@ -76,8 +76,9 @@ export interface Address {
   label: string;
   line1: string;
   line2: string | null;
-  area: string;
+  suburb: string | null;
   city: string;
+  postal_code: string | null;
   access_instructions: string | null;
   is_default: boolean;
 }

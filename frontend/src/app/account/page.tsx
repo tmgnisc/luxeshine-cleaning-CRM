@@ -43,7 +43,7 @@ export default function AccountOverviewPage() {
                   <BookingStatusBadge status={next.status} />
                 </div>
                 <p className="text-sm text-muted-foreground">{formatDate(next.scheduled_date)} at {formatTime(next.start_time)}</p>
-                <p className="text-sm text-muted-foreground">{next.cleaner?.name ? `Cleaner: ${next.cleaner.name}` : "Awaiting cleaner assignment"} · {currency(next.total_price)}</p>
+                <p className="text-sm text-muted-foreground">{next.cleaner?.name ? `Cleaner: ${next.cleaner.name}` : "Awaiting cleaner assignment"} · {next.price_type === "tbd" ? "Price to be confirmed" : currency(next.total_price)}</p>
               </div>
             </div>
             <Button asChild variant="outline"><Link href={`/account/bookings/${next.id}`}>View details</Link></Button>

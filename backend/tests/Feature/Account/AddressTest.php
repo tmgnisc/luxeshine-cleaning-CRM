@@ -28,11 +28,29 @@ class AddressTest extends TestCase
             ->postJson('/api/v1/customer/addresses', [
                 'label' => 'Home',
                 'line1' => '12 Palm St',
-                'area' => 'Dubai Marina',
+                'suburb' => 'Dubai Marina',
+                'city' => 'Dubai',
+                'postal_code' => '3330',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.is_default', true)
+            ->assertJsonPath('data.suburb', 'Dubai Marina')
+            ->assertJsonPath('data.postal_code', '3330');
+    }
+
+    public function test_an_address_can_be_saved_without_a_suburb_or_postal_code(): void
+    {
+        $user = $this->customerUser();
+
+        $this->actingAs($user)
+            ->postJson('/api/v1/customer/addresses', [
+                'label' => 'Home',
+                'line1' => '12 Palm St',
                 'city' => 'Dubai',
             ])
             ->assertCreated()
-            ->assertJsonPath('data.is_default', true);
+            ->assertJsonPath('data.suburb', null)
+            ->assertJsonPath('data.postal_code', null);
     }
 
     public function test_setting_a_new_default_unsets_the_previous_one(): void

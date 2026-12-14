@@ -10,12 +10,13 @@ import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
 import type { Booking, BookingStatus, Customer, Invoice, PriceType } from "@/lib/types";
-import { ArrowRightLeft, Copy, FileText, Mail, MapPin, Pencil, Phone, UserPlus } from "lucide-react";
+import { ArrowRightLeft, Copy, FileText, Mail, MapPin, Minus, Pencil, Phone, Plus, UserPlus } from "lucide-react";
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingDuplicateDialog } from "@/components/admin/booking-duplicate-dialog";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
 import { CustomerFormDialog } from "@/components/admin/customer-form-dialog";
 import { RescheduleResolveBox } from "@/components/admin/reschedule-resolve";
+import { StaffDetailSheet } from "@/components/admin/staff-detail-sheet";
 import { QuoteTag } from "@/components/admin/booking-month-calendar";
 import { NotesEditor, saveJobNotes } from "@/components/admin/notes-editor";
 import Link from "next/link";
@@ -45,6 +46,7 @@ export function BookingDetailSheet({
   const [editOpen, setEditOpen] = useState(false);
   const [editCustomerOpen, setEditCustomerOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [staffId, setStaffId] = useState<number | null>(null);
 
   const { data: booking } = useQuery({
     queryKey: ["admin", "booking", bookingId],
@@ -103,6 +105,12 @@ export function BookingDetailSheet({
     mutationFn: (amount: number) => apiSend("patch", `admin/bookings/${bookingId}`, { total_price: amount }),
     onSuccess: () => { toast.success("Price saved."); invalidate(); },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not save the price."),
+  });
+
+  const setDuration = useMutation({
+    mutationFn: (hours: number) => apiSend("patch", `admin/bookings/${bookingId}`, { duration_hours: hours }),
+    onSuccess: () => { toast.success("Job duration updated."); invalidate(); },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update the duration."),
   });
 
   return (
@@ -169,7 +177,7 @@ export function BookingDetailSheet({
                 {booking.address_snapshot ? (
                   <p className="flex items-start gap-2 text-muted-foreground">
                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    {[booking.address_snapshot.line1, booking.address_snapshot.line2, booking.address_snapshot.area, booking.address_snapshot.city].filter(Boolean).join(", ") || "—"}
+                    {[booking.address_snapshot.line1, booking.address_snapshot.line2, booking.address_snapshot.suburb ?? booking.address_snapshot.area, booking.address_snapshot.city, booking.address_snapshot.postal_code].filter(Boolean).join(", ") || "—"}
                   </p>
                 ) : null}
               </div>
@@ -180,10 +188,26 @@ export function BookingDetailSheet({
             />
             <div className="flex items-start justify-between gap-4">
               <span className="text-muted-foreground">{booking.cleaners && booking.cleaners.length > 1 ? "Cleaners" : "Cleaner"}</span>
-              <div className="flex items-center gap-2 text-right">
-                <span className="font-medium">
-                  {booking.cleaners && booking.cleaners.length > 0 ? booking.cleaners.map((c) => c.name).join(", ") : (booking.cleaner?.name ?? "Unassigned")}
-                </span>
+              <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right">
+                {(() => {
+                  const assigned = booking.cleaners && booking.cleaners.length > 0
+                    ? booking.cleaners.map((c) => ({ id: c.id, name: c.name }))
+                    : booking.cleaner?.id
+                      ? [{ id: booking.cleaner.id, name: booking.cleaner.name ?? "—" }]
+                      : [];
+                  if (assigned.length === 0) return <span className="font-medium">Unassigned</span>;
+                  return assigned.map((c, i) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setStaffId(c.id)}
+                      title="View staff details"
+                      className="font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                      {c.name}{i < assigned.length - 1 ? "," : ""}
+                    </button>
+                  ));
+                })()}
                 <Button size="sm" variant="outline" onClick={() => setAssignOpen(true)}>
                   <UserPlus className="h-3.5 w-3.5" />
                   {booking.cleaners?.length || booking.cleaner ? "Change" : "Assign"}
@@ -197,7 +221,13 @@ export function BookingDetailSheet({
                 onResolve={(action, note) => resolveReschedule.mutate({ action, note })}
               />
             ) : null}
-            <Row label="Duration" value={`${booking.duration_hours} h`} />
+            <DurationEditor
+              hours={booking.duration_hours}
+              startTime={booking.start_time}
+              endTime={booking.end_time}
+              pending={setDuration.isPending}
+              onSave={(h) => setDuration.mutate(h)}
+            />
             {booking.booking_type === "quote" ? (
               <Row label="Total" value="Quote visit — free" />
             ) : (
@@ -257,6 +287,7 @@ export function BookingDetailSheet({
           </div>
         ) : null}
       </SheetContent>
+      <StaffDetailSheet cleanerId={staffId} open={staffId !== null} onOpenChange={(o) => !o && setStaffId(null)} />
       <AssignCleanerDialog booking={booking ?? null} open={assignOpen} onOpenChange={setAssignOpen} />
       <BookingFormDialog open={editOpen} onOpenChange={setEditOpen} editBooking={booking ?? null} />
       {booking?.customer?.id ? (
@@ -324,6 +355,68 @@ function PriceEditor({ current, priceType, overridden, pending, onSave, currency
           <Button size="sm" disabled={pending || amount === ""} onClick={() => { onSave(Number(amount)); setOpen(false); }}>Save price</Button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Adds `hours` to a "HH:mm" start time and returns a 24h "HH:mm" end time. */
+function addHours(start: string, hours: number): string {
+  const [h, m] = start.split(":").map(Number);
+  if (Number.isNaN(h)) return "—";
+  const total = h * 60 + (m || 0) + Math.round(hours * 60);
+  const mins = ((total % 1440) + 1440) % 1440;
+  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Stretch (or shorten) a job's working duration inline. Steps in 30-min
+ * increments, shows the resulting end time live, and saves `duration_hours`
+ * (the server recomputes the end time).
+ */
+function DurationEditor({ hours, startTime, endTime, pending, onSave }: { hours: number; startTime: string; endTime: string; pending: boolean; onSave: (hours: number) => void }) {
+  const [draft, setDraft] = useState(hours);
+
+  // Re-sync when a fresh booking loads or a save lands.
+  useEffect(() => { setDraft(hours); }, [hours]);
+
+  const clamp = (v: number) => Math.min(24, Math.max(0.5, Math.round(v * 2) / 2));
+  const changed = draft !== hours;
+  const previewEnd = startTime ? addHours(startTime, draft) : endTime;
+
+  return (
+    <div className="space-y-2 rounded-xl bg-muted/50 px-3 py-2">
+      <div className="flex items-start justify-between gap-4">
+        <span className="text-muted-foreground">Duration</span>
+        <div className="flex items-center gap-1.5">
+          <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={pending || draft <= 0.5} onClick={() => setDraft((v) => clamp(v - 0.5))} title="Shorten by 30 min">
+            <Minus className="h-3.5 w-3.5" />
+          </Button>
+          <Input
+            type="number"
+            step="0.5"
+            min="0.5"
+            max="24"
+            value={draft}
+            onChange={(e) => setDraft(clamp(Number(e.target.value) || 0.5))}
+            className="h-8 w-20 text-center tabular-nums"
+          />
+          <span className="text-sm text-muted-foreground">h</span>
+          <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={pending || draft >= 24} onClick={() => setDraft((v) => clamp(v + 0.5))} title="Stretch by 30 min">
+            <Plus className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 border-t pt-2">
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {startTime ? `${formatTime(startTime)} – ${formatTime(previewEnd)}` : null}
+        </span>
+        {changed ? (
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setDraft(hours)}>Reset</Button>
+            <Button size="sm" disabled={pending} onClick={() => onSave(draft)}>Save</Button>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

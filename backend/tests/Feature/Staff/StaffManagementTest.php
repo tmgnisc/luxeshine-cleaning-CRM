@@ -94,7 +94,7 @@ class StaffManagementTest extends TestCase
                 'name' => 'Walk In',
                 'email' => 'walkin@example.com',
                 'addresses' => [
-                    ['label' => 'Home', 'line1' => '1 Beach Rd', 'area' => 'JBR', 'city' => 'Dubai', 'is_default' => true],
+                    ['label' => 'Home', 'line1' => '1 Beach Rd', 'suburb' => 'JBR', 'city' => 'Dubai', 'is_default' => true],
                 ],
             ])
             ->assertCreated()

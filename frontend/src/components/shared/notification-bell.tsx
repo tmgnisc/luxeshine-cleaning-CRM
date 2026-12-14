@@ -50,11 +50,18 @@ export function NotificationBell() {
                 key={n.id}
                 onClick={() => !n.read && markOne.mutate(n.id)}
                 className={cn(
-                  "flex w-full flex-col gap-0.5 border-b px-4 py-3 text-left last:border-0 hover:bg-muted/50",
-                  !n.read && "bg-primary/5",
+                  "relative flex w-full flex-col gap-0.5 border-b px-4 py-3 text-left last:border-0 hover:bg-muted/50",
+                  !n.read && "border-l-2 border-l-primary bg-primary/5",
                 )}
               >
-                <span className="text-sm font-medium text-foreground">{n.data.title}</span>
+                <span className="flex items-center gap-2">
+                  {!n.read && (
+                    <span className="inline-flex shrink-0 items-center rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none tracking-wide text-primary-foreground">
+                      New
+                    </span>
+                  )}
+                  <span className={cn("text-sm text-foreground", !n.read ? "font-semibold" : "font-medium")}>{n.data.title}</span>
+                </span>
                 <span className="line-clamp-2 text-xs text-muted-foreground">{n.data.message}</span>
                 <span className="text-[11px] text-muted-foreground/70">{formatDateTime(n.created_at)}</span>
               </button>

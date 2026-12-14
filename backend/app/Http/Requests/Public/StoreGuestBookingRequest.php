@@ -36,8 +36,9 @@ class StoreGuestBookingRequest extends FormRequest
             'address.label' => ['nullable', 'string', 'max:60'],
             'address.line1' => ['required', 'string', 'max:255'],
             'address.line2' => ['nullable', 'string', 'max:255'],
-            'address.area' => ['required', 'string', 'max:120'],
+            'address.suburb' => ['nullable', 'string', 'max:120'],
             'address.city' => ['required', 'string', 'max:120'],
+            'address.postal_code' => ['nullable', 'string', 'max:12'],
             'address.access_instructions' => ['nullable', 'string', 'max:1000'],
         ];
     }

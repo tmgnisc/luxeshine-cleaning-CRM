@@ -167,8 +167,9 @@ class GuestBookingController extends Controller
             'label' => $fields['label'] ?? 'Booking address',
             'line1' => $fields['line1'],
             'line2' => $fields['line2'] ?? null,
-            'area' => $fields['area'],
+            'suburb' => $fields['suburb'] ?? null,
             'city' => $fields['city'],
+            'postal_code' => $fields['postal_code'] ?? null,
             'access_instructions' => $fields['access_instructions'] ?? null,
             'is_default' => $customer->addresses()->count() === 0,
         ]);

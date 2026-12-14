@@ -42,7 +42,7 @@ function Wizard() {
 
   // Guest (no account) checkout details.
   const [guest, setGuest] = useState({ name: "", email: "", phone: "" });
-  const [guestAddr, setGuestAddr] = useState({ label: "Home", line1: "", line2: "", area: "", city: "Auckland", access_instructions: "" });
+  const [guestAddr, setGuestAddr] = useState({ label: "Home", line1: "", line2: "", suburb: "", city: "Auckland", postal_code: "", access_instructions: "" });
   const isCustomer = !!user && user.role === "customer";
 
   const services = useQuery({ queryKey: ["public", "services"], queryFn: () => apiGet<Service[]>("public/services") });
@@ -113,7 +113,7 @@ function Wizard() {
             duration_hours: duration, customer_notes: notes || null,
             address: {
               label: guestAddr.label || "Home", line1: guestAddr.line1, line2: guestAddr.line2 || null,
-              area: guestAddr.area, city: guestAddr.city, access_instructions: guestAddr.access_instructions || null,
+              suburb: guestAddr.suburb || null, city: guestAddr.city, postal_code: guestAddr.postal_code || null, access_instructions: guestAddr.access_instructions || null,
             },
           }),
     onSuccess: (booking) => {
@@ -252,7 +252,7 @@ function Wizard() {
             <div className="space-y-2 text-sm">
               <Row label="Services" value={serviceNames} />
               <Row label="Date & time" value={`${formatDate(date)} at ${formatTime(time)}`} />
-              <Row label="Address" value={isCustomer ? (addresses.data?.find((a) => a.id === addressId)?.label ?? "Selected address") : [guestAddr.line1, guestAddr.area, guestAddr.city].filter(Boolean).join(", ")} />
+              <Row label="Address" value={isCustomer ? (addresses.data?.find((a) => a.id === addressId)?.label ?? "Selected address") : [guestAddr.line1, guestAddr.suburb, guestAddr.city, guestAddr.postal_code].filter(Boolean).join(", ")} />
               {!isCustomer ? <Row label="Contact" value={`${guest.name} · ${guest.email}`} /> : null}
               <div className="mt-3 flex items-center justify-between rounded-xl bg-primary/5 p-4">
                 <span className="font-medium">Total</span><span className="text-xl font-semibold text-primary">{formatCurrency(price, currency)}</span>
@@ -282,7 +282,7 @@ function canAdvance(
   s: {
     services: number; date: string; time: string; isCustomer: boolean; addressId: number | null;
     guest: { name: string; email: string; phone: string };
-    guestAddr: { line1: string; area: string; city: string };
+    guestAddr: { line1: string; city: string };
   },
 ): boolean {
   if (step === 0) return s.services > 0;
@@ -290,14 +290,14 @@ function canAdvance(
   if (step === 2) {
     if (s.isCustomer) return !!s.addressId;
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.guest.email);
-    return s.guest.name.trim().length > 0 && emailOk && !!s.guestAddr.line1 && !!s.guestAddr.area && !!s.guestAddr.city;
+    return s.guest.name.trim().length > 0 && emailOk && !!s.guestAddr.line1 && !!s.guestAddr.city;
   }
   return true;
 }
 
 function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Address[]; value: number | null; onChange: (id: number) => void; onAdded: () => void }) {
   const [adding, setAdding] = useState(addresses.length === 0);
-  const [form, setForm] = useState({ label: "Home", line1: "", area: "", city: "Auckland" });
+  const [form, setForm] = useState({ label: "Home", line1: "", suburb: "", city: "Auckland", postal_code: "" });
   const save = useMutation({
     mutationFn: () => apiSend<Address>("post", "customer/addresses", form),
     onSuccess: (addr) => { toast.success("Address saved."); onAdded(); onChange(addr.id); setAdding(false); },
@@ -310,7 +310,7 @@ function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Addre
         <button key={a.id} onClick={() => onChange(a.id)}
           className={cn("flex w-full flex-col rounded-xl border p-3 text-left text-sm", value === a.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
           <span className="font-medium">{a.label}</span>
-          <span className="text-muted-foreground">{a.line1}, {a.area}, {a.city}</span>
+          <span className="text-muted-foreground">{[a.line1, a.suburb, a.city, a.postal_code].filter(Boolean).join(", ")}</span>
         </button>
       ))}
 
@@ -318,11 +318,14 @@ function AddressStep({ addresses, value, onChange, onAdded }: { addresses: Addre
         <div className="space-y-3 rounded-xl border border-dashed p-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5"><Label>Label</Label><Input value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label>Area</Label><Input value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>Suburb (optional)</Label><Input value={form.suburb} onChange={(e) => setForm({ ...form, suburb: e.target.value })} /></div>
           </div>
           <div className="space-y-1.5"><Label>Address line</Label><Input value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label>City</Label><CitySelect value={form.city} onChange={(v) => setForm({ ...form, city: v })} /></div>
-          <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending || !form.line1 || !form.area}>Save address</Button>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5"><Label>City</Label><CitySelect value={form.city} onChange={(v) => setForm({ ...form, city: v })} /></div>
+            <div className="space-y-1.5"><Label>Postal code (optional)</Label><Input value={form.postal_code} onChange={(e) => setForm({ ...form, postal_code: e.target.value })} /></div>
+          </div>
+          <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending || !form.line1 || !form.city}>Save address</Button>
         </div>
       ) : (
         <Button variant="outline" size="sm" onClick={() => setAdding(true)}>+ Add new address</Button>
@@ -337,8 +340,8 @@ function GuestDetailsStep({
 }: {
   guest: { name: string; email: string; phone: string };
   setGuest: (g: { name: string; email: string; phone: string }) => void;
-  addr: { label: string; line1: string; line2: string; area: string; city: string; access_instructions: string };
-  setAddr: (a: { label: string; line1: string; line2: string; area: string; city: string; access_instructions: string }) => void;
+  addr: { label: string; line1: string; line2: string; suburb: string; city: string; postal_code: string; access_instructions: string };
+  setAddr: (a: { label: string; line1: string; line2: string; suburb: string; city: string; postal_code: string; access_instructions: string }) => void;
 }) {
   return (
     <div className="space-y-4">
@@ -358,9 +361,10 @@ function GuestDetailsStep({
         <div className="space-y-3">
           <div className="space-y-1.5"><Label>Address line</Label><Input value={addr.line1} onChange={(e) => setAddr({ ...addr, line1: e.target.value })} placeholder="10 Queen Street" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label>Suburb / area</Label><Input value={addr.area} onChange={(e) => setAddr({ ...addr, area: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label>Suburb (optional)</Label><Input value={addr.suburb} onChange={(e) => setAddr({ ...addr, suburb: e.target.value })} /></div>
             <div className="space-y-1.5"><Label>City</Label><CitySelect value={addr.city} onChange={(v) => setAddr({ ...addr, city: v })} /></div>
           </div>
+          <div className="space-y-1.5"><Label>Postal code (optional)</Label><Input value={addr.postal_code} onChange={(e) => setAddr({ ...addr, postal_code: e.target.value })} placeholder="e.g. 3330" /></div>
           <div className="space-y-1.5"><Label>Access instructions (optional)</Label><Input value={addr.access_instructions} onChange={(e) => setAddr({ ...addr, access_instructions: e.target.value })} placeholder="Gate code, parking, pets…" /></div>
         </div>
       </div>
