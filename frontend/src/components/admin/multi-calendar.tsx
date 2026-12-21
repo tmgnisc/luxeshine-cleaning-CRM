@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { apiGet } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatTime24 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Booking, PropertyCalendar, PropertyReservation } from "@/lib/types";
 import { useQuery } from "@tanstack/react-query";
@@ -45,8 +45,8 @@ function useSizes() {
     return () => mq.removeEventListener("change", update);
   }, []);
   return mobile
-    ? { dayW: 42, nameW: 116, laneH: 32 }
-    : { dayW: 46, nameW: 208, laneH: 30 };
+    ? { dayW: 52, nameW: 120, laneH: 36 }
+    : { dayW: 68, nameW: 224, laneH: 38 };
 }
 
 /** "Jo Wichman (airbnbOfficial) - by Airbnb" → "Jo Wichman". Full text stays in the detail sheet. */
@@ -118,6 +118,7 @@ export function MultiCalendar({
   jobsByDate,
   onDayClick,
   onBook,
+  onReschedule,
   onVisibleMonthChange,
 }: {
   /** First and last day rendered — the timeline scrolls continuously across every month in between. */
@@ -131,6 +132,8 @@ export function MultiCalendar({
   onDayClick: (date: string) => void;
   /** Open the booking form, prefilled. */
   onBook: (prefill: BookingPrefill) => void;
+  /** Drag a job chip to another day to reschedule it. */
+  onReschedule?: (id: number, date: string) => void;
   /** Reports the month currently scrolled into view. */
   onVisibleMonthChange?: (month: Date) => void;
 }) {
@@ -186,6 +189,81 @@ export function MultiCalendar({
     }
   };
 
+  // ---- Drag-to-pan: grab empty timeline space and drag sideways to scroll ----
+  const pan = useRef<{ x: number; left: number } | null>(null);
+  const panMoved = useRef(false);
+  const [panning, setPanning] = useState(false);
+
+  const onPanPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || e.pointerType !== "mouse") return; // touch keeps native scrolling
+    // Let job chips and reservation bars handle their own drags/clicks.
+    if ((e.target as HTMLElement).closest("[data-chip],[data-bar]")) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    pan.current = { x: e.clientX, left: el.scrollLeft };
+    panMoved.current = false;
+  };
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const p = pan.current;
+      const el = scrollRef.current;
+      if (!p || !el) return;
+      const dx = e.clientX - p.x;
+      if (!panMoved.current && Math.abs(dx) < 5) return;
+      panMoved.current = true;
+      setPanning(true);
+      el.scrollLeft = p.left - dx;
+    };
+    const onUp = () => {
+      pan.current = null;
+      if (panMoved.current) {
+        // Swallow the click that follows a pan so a day isn't opened/created.
+        setTimeout(() => { panMoved.current = false; setPanning(false); }, 0);
+      } else {
+        setPanning(false);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, []);
+
+  // ---- Drag a job chip to another day to reschedule ----
+  const [jobDrag, setJobDrag] = useState<{ id: number; dayIndex: number; pointerX: number; deltaDay: number } | null>(null);
+  const jobDragRef = useRef<typeof jobDrag>(null);
+  jobDragRef.current = jobDrag;
+  const jobMoved = useRef(false);
+
+  useEffect(() => {
+    if (!jobDrag) return;
+    const onMove = (e: PointerEvent) => {
+      const d = jobDragRef.current;
+      if (!d) return;
+      const deltaDay = Math.round((e.clientX - d.pointerX) / dayW);
+      const clamped = Math.max(-d.dayIndex, Math.min(days.length - 1 - d.dayIndex, deltaDay));
+      if (clamped !== 0) jobMoved.current = true;
+      setJobDrag({ ...d, deltaDay: clamped });
+    };
+    const onUp = () => {
+      const d = jobDragRef.current;
+      if (d && d.deltaDay !== 0 && onReschedule) {
+        onReschedule(d.id, format(days[d.dayIndex + d.deltaDay], "yyyy-MM-dd"));
+      }
+      setJobDrag(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobDrag !== null, dayW]);
+
   const stickyCol = "sticky left-0 border-r bg-card shadow-[4px_0_6px_-4px_rgba(15,23,42,0.18)]";
 
   const dayBg = (d: Date) => cn(
@@ -215,7 +293,11 @@ export function MultiCalendar({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="overflow-x-auto overscroll-x-contain rounded-2xl border bg-card [-webkit-overflow-scrolling:touch]"
+        onPointerDown={onPanPointerDown}
+        className={cn(
+          "overflow-x-auto overscroll-x-contain rounded-2xl border bg-card [-webkit-overflow-scrolling:touch]",
+          panning ? "cursor-grabbing select-none" : "cursor-grab",
+        )}
       >
         <div style={{ width: nameW + trackW }}>
           {/* Month band */}
@@ -260,39 +342,99 @@ export function MultiCalendar({
             })}
           </div>
 
-          {/* Our jobs row */}
-          <div className="flex border-b bg-primary/[0.03]">
-            <div
-              className={cn(stickyCol, "z-20 flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-primary")}
-              style={{ width: nameW, minWidth: nameW }}
-            >
-              <Briefcase className="h-4 w-4 shrink-0" />
-              <span className="truncate">Our jobs</span>
-            </div>
-            {days.map((d) => {
+          {/* Our jobs row — each job is a draggable chip; drag it to another day to reschedule. */}
+          {(() => {
+            const CAP = 3; // most lanes shown before collapsing into a "+N" chip
+            const cols = days.map((d, i) => {
               const key = format(d, "yyyy-MM-dd");
-              const jobs = (jobsByDate.get(key) ?? []).filter((b) => b.status !== "cancelled");
-              const lead = jobs[0]?.status;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => (jobs.length ? onDayClick(key) : onBook({ date: key }))}
-                  title={jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} on ${formatDate(key, "d MMM")}` : `Create a booking on ${formatDate(key, "d MMM")}`}
-                  className={cn("group flex h-11 items-center justify-center border-r border-border/40 transition-colors hover:bg-primary/10", dayBg(d))}
-                  style={{ width: dayW, minWidth: dayW }}
+              return { i, d, key, jobs: (jobsByDate.get(key) ?? []).filter((b) => b.status !== "cancelled") };
+            });
+            const maxLanes = Math.min(CAP, Math.max(1, ...cols.map((c) => c.jobs.length)));
+            const rowH = maxLanes * laneH + 10;
+            return (
+              <div className="flex border-b bg-primary/[0.03]">
+                <div
+                  className={cn(stickyCol, "z-20 flex flex-col justify-center gap-0.5 px-3 py-2 text-sm font-semibold text-primary")}
+                  style={{ width: nameW, minWidth: nameW }}
                 >
-                  {jobs.length ? (
-                    <span className={cn("flex h-7 min-w-[1.75rem] items-center justify-center rounded-full border px-1.5 text-xs font-bold", STATUS_PILL[lead!])}>
-                      {jobs.length}
-                    </span>
-                  ) : (
-                    <Plus className="h-4 w-4 text-muted-foreground/40 group-hover:text-primary" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                  <span className="flex items-center gap-1.5"><Briefcase className="h-4 w-4 shrink-0" /><span className="truncate">Our jobs</span></span>
+                  {onReschedule ? <span className="hidden text-[10px] font-normal text-muted-foreground sm:block">Drag a job to reschedule it</span> : null}
+                </div>
+
+                <div className="relative" style={{ width: trackW, height: rowH }}>
+                  {/* Base day cells: tap an empty day to create, a busy day to open it. */}
+                  <div className="absolute inset-0 flex">
+                    {cols.map(({ d, key, jobs }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => { if (panMoved.current) return; if (jobs.length) { onDayClick(key); } else { onBook({ date: key }); } }}
+                        title={jobs.length ? `${jobs.length} job${jobs.length === 1 ? "" : "s"} on ${formatDate(key, "d MMM")}` : `Create a booking on ${formatDate(key, "d MMM")}`}
+                        className={cn("group h-full border-r border-border/40 transition-colors hover:bg-primary/10", dayBg(d))}
+                        style={{ width: dayW, minWidth: dayW }}
+                      >
+                        {jobs.length === 0 ? <Plus className="mx-auto h-4 w-4 text-muted-foreground/40 group-hover:text-primary" /> : null}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Draggable job chips. */}
+                  {cols.flatMap((col) => {
+                    const overflow = col.jobs.length > CAP;
+                    const shown = overflow ? col.jobs.slice(0, CAP - 1) : col.jobs;
+                    const chips = shown.map((job, lane) => {
+                      const dragging = jobDrag?.id === job.id;
+                      const shift = dragging ? jobDrag!.deltaDay * dayW : 0;
+                      return (
+                        <button
+                          key={job.id}
+                          data-chip
+                          type="button"
+                          onPointerDown={(e) => {
+                            if (e.button !== 0 || !onReschedule) return;
+                            e.stopPropagation();
+                            jobMoved.current = false;
+                            setJobDrag({ id: job.id, dayIndex: col.i, pointerX: e.clientX, deltaDay: 0 });
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (jobMoved.current) { jobMoved.current = false; return; }
+                            onDayClick(col.key);
+                          }}
+                          title={`${formatTime24(job.start_time)} · ${job.service?.name ?? "Job"} — ${job.customer?.name ?? ""}${onReschedule ? "\nDrag to another day to reschedule" : ""}`}
+                          className={cn(
+                            "absolute flex touch-none select-none items-center gap-1 overflow-hidden rounded-md border px-1.5 text-[11px] font-semibold shadow-sm",
+                            STATUS_PILL[job.status],
+                            onReschedule ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
+                            dragging && "z-40 shadow-lg ring-2 ring-primary/50",
+                          )}
+                          style={{ left: col.i * dayW + 2, width: dayW - 4, top: lane * laneH + 5, height: laneH - 6, zIndex: dragging ? 40 : 10, transform: shift ? `translateX(${shift}px)` : undefined }}
+                        >
+                          <span className="truncate tabular-nums">{formatTime24(job.start_time)}</span>
+                        </button>
+                      );
+                    });
+                    if (overflow) {
+                      chips.push(
+                        <button
+                          key={`more-${col.i}`}
+                          data-chip
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); onDayClick(col.key); }}
+                          title={`${col.jobs.length} jobs on ${formatDate(col.key, "d MMM")}`}
+                          className="absolute flex items-center justify-center rounded-md border border-dashed border-primary/40 bg-primary/5 text-[10px] font-bold text-primary"
+                          style={{ left: col.i * dayW + 2, width: dayW - 4, top: (CAP - 1) * laneH + 5, height: laneH - 6, zIndex: 10 }}
+                        >
+                          +{col.jobs.length - (CAP - 1)}
+                        </button>,
+                      );
+                    }
+                    return chips;
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Property rows */}
           {isLoading ? (
@@ -332,12 +474,12 @@ export function MultiCalendar({
                           <button
                             key={key}
                             type="button"
-                            onClick={() => onBook({
+                            onClick={() => { if (panMoved.current) return; onBook({
                               date: key,
                               notes: bookNote,
                               customerId: property.customer_id,
                               context: { property: property.name, location: property.location },
-                            })}
+                            }); }}
                             title={`Create a booking at ${property.name} on ${formatDate(key, "d MMM")}`}
                             className={cn("group h-full border-r border-border/40 transition-colors hover:bg-primary/10", dayBg(d))}
                             style={{ width: dayW, minWidth: dayW }}
@@ -353,6 +495,7 @@ export function MultiCalendar({
                       return (
                         <button
                           key={bar.id}
+                          data-bar
                           type="button"
                           onClick={() => setSelected({ property, reservation: bar })}
                           title={`${property.name} — ${bar.summary ?? "Reserved"}\nCheck-in: ${bar.starts_on ? formatDate(bar.starts_on, "EEE d MMM") : "—"}\nCheckout: ${bar.ends_on ? formatDate(bar.ends_on, "EEE d MMM") : "—"}`}

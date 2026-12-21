@@ -1,6 +1,7 @@
 "use client";
 
 import { BookingStatusBadge } from "@/components/shared/status-badge";
+import { PersonAvatar } from "@/components/shared/person-avatar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
@@ -191,20 +192,21 @@ export function BookingDetailSheet({
               <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right">
                 {(() => {
                   const assigned = booking.cleaners && booking.cleaners.length > 0
-                    ? booking.cleaners.map((c) => ({ id: c.id, name: c.name }))
+                    ? booking.cleaners.map((c) => ({ id: c.id, name: c.name, avatar_url: c.avatar_url }))
                     : booking.cleaner?.id
-                      ? [{ id: booking.cleaner.id, name: booking.cleaner.name ?? "—" }]
+                      ? [{ id: booking.cleaner.id, name: booking.cleaner.name ?? "—", avatar_url: booking.cleaner.avatar_url }]
                       : [];
                   if (assigned.length === 0) return <span className="font-medium">Unassigned</span>;
-                  return assigned.map((c, i) => (
+                  return assigned.map((c) => (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => setStaffId(c.id)}
                       title="View staff details"
-                      className="font-medium text-primary underline-offset-2 hover:underline"
+                      className="flex items-center gap-1.5 rounded-full border bg-muted/40 py-0.5 pl-0.5 pr-2 font-medium text-primary transition-colors hover:bg-muted"
                     >
-                      {c.name}{i < assigned.length - 1 ? "," : ""}
+                      <PersonAvatar name={c.name} src={c.avatar_url} className="h-6 w-6 text-[10px]" />
+                      <span>{c.name}</span>
                     </button>
                   ));
                 })()}

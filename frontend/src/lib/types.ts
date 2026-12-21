@@ -141,7 +141,7 @@ export interface Booking {
   service?: { id: number; name: string; slug: string };
   services?: { id: number; name: string; slug: string; duration_hours: number; price_per_hour: number; line_total: number }[];
   cleaner?: CleanerSummary | null;
-  cleaners?: { id: number; name: string; phone: string | null }[];
+  cleaners?: { id: number; name: string; phone: string | null; avatar_url?: string | null }[];
   address?: Address;
   review?: Review | null;
   status_history?: BookingStatusHistory[];
@@ -401,4 +401,26 @@ export interface InvoiceDefaults {
   issue_date: string;
   due_date: string;
   due_days: number;
+}
+
+export type SentEmailStatus = "sent" | "failed";
+
+export interface SentEmail {
+  id: number;
+  to: string[];
+  cc: string[];
+  subject: string;
+  body: string;
+  status: SentEmailStatus;
+  error: string | null;
+  sender_id: number | null;
+  sender_name: string | null;
+  sent_at: string | null;
+  created_at: string | null;
+}
+
+export interface MailContact {
+  name: string | null;
+  email: string;
+  type: "customer" | "staff";
 }

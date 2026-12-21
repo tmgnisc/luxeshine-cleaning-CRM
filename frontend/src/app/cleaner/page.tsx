@@ -1,5 +1,6 @@
 "use client";
 
+import { AvatarUploader } from "@/components/portal/avatar-uploader";
 import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { StatCard } from "@/components/shared/stat-card";
 import { LoadingCards } from "@/components/shared/states";
@@ -46,9 +47,12 @@ export default function CleanerDashboardPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Hi {user?.name?.split(" ")[0]} 👋</h1>
-          <p className="text-sm text-muted-foreground">Here are your jobs for today.</p>
+        <div className="flex items-center gap-4">
+          <AvatarUploader />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Hi {user?.name?.split(" ")[0]} 👋</h1>
+            <p className="text-sm text-muted-foreground">Here are your jobs for today. Tap your photo to update it.</p>
+          </div>
         </div>
         <label className="flex items-center gap-2 rounded-full border bg-card px-4 py-2 text-sm">
           <Switch checked={data.is_available} onCheckedChange={(v) => toggle.mutate(v)} />

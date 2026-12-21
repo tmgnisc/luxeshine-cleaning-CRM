@@ -20,7 +20,7 @@ import type { Address, Booking, BookingType, Customer, PriceType, Service } from
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CustomerPicker } from "@/components/admin/customer-picker";
 import { formatDate } from "@/lib/format";
-import { CalendarCheck2, ClipboardCheck, Home, LogIn, LogOut, MapPin, Sparkles } from "lucide-react";
+import { CalendarCheck2, ClipboardCheck, Home, LogIn, LogOut, MapPin, Minus, Plus, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -81,6 +81,12 @@ export function BookingFormDialog({
   const [startTime, setStartTime] = useState("10:00");
   const [duration, setDuration] = useState("2");
   const [durationTouched, setDurationTouched] = useState(false);
+
+  /** Clamp a duration (hours) to the allowed 0.5–24h range, rounded to half hours. */
+  const clampDuration = (hours: number): number => Math.min(24, Math.max(0.5, Math.round(hours * 2) / 2));
+  /** Current duration shifted by `delta` hours and clamped — for the +/- steppers. */
+  const adjustDuration = (delta: number): number => clampDuration((Number(duration) || 0) + delta);
+  const setDurationValue = (hours: number): void => { setDuration(String(clampDuration(hours))); setDurationTouched(true); };
   const [cleanerIds, setCleanerIds] = useState<number[]>([]);
   const [notes, setNotes] = useState("");
   const [jobNotes, setJobNotes] = useState("");
@@ -438,12 +444,57 @@ export function BookingFormDialog({
             <Field label="Date" className="col-span-2 sm:col-span-1">
               <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
-            <Field label="Start">
-              <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+            <Field label="Start (24h)">
+              <Input type="time" step={900} value={startTime} onChange={(e) => setStartTime(e.target.value)} />
             </Field>
-            <Field label="Hours">
-              <Input type="number" step="0.5" min="0.5" value={duration} onChange={(e) => { setDuration(e.target.value); setDurationTouched(true); }} />
+            <Field label="Work duration">
+              <div className="flex items-stretch rounded-md border">
+                <button
+                  type="button"
+                  aria-label="Decrease duration"
+                  className="flex w-9 items-center justify-center rounded-l-md text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                  disabled={adjustDuration(0) <= 0.5}
+                  onClick={() => setDurationValue(adjustDuration(-0.5))}
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  max="24"
+                  value={duration}
+                  onChange={(e) => { setDuration(e.target.value); setDurationTouched(true); }}
+                  className="w-full border-x bg-transparent text-center text-sm tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                />
+                <button
+                  type="button"
+                  aria-label="Increase duration"
+                  className="flex w-9 items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-muted disabled:opacity-40"
+                  disabled={adjustDuration(0) >= 24}
+                  onClick={() => setDurationValue(adjustDuration(0.5))}
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </Field>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Quick set:</span>
+            {[1, 1.5, 2, 3, 4, 6, 8].map((h) => (
+              <button
+                key={h}
+                type="button"
+                onClick={() => setDurationValue(h)}
+                className={cn(
+                  "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                  Number(duration) === h ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
+                )}
+              >
+                {h}h
+              </button>
+            ))}
           </div>
 
           {selectedServices.length > 0 && isQuote ? (

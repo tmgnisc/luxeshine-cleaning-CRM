@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Admin\CustomerAddressController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\InvoiceController;
+use App\Http\Controllers\Api\V1\Admin\MailController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\ScheduleController;
 use App\Http\Controllers\Api\V1\Admin\SearchController;
@@ -251,6 +252,11 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::post('customers/{customer}/addresses', [CustomerAddressController::class, 'store']);
         Route::match(['put', 'patch'], 'customers/{customer}/addresses/{address}', [CustomerAddressController::class, 'update']);
         Route::delete('customers/{customer}/addresses/{address}', [CustomerAddressController::class, 'destroy']);
+
+        // Email (compose & send from the dashboard, plus sent history)
+        Route::get('mail', [MailController::class, 'index']);
+        Route::get('mail/contacts', [MailController::class, 'contacts']);
+        Route::post('mail', [MailController::class, 'store']);
 
         // Settings
         Route::get('settings', [SettingController::class, 'index']);

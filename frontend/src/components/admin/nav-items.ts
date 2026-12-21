@@ -11,6 +11,7 @@ import {
   History,
   FileText,
   PlugZap,
+  Mail,
   type LucideIcon,
 } from "lucide-react";
 
@@ -30,6 +31,7 @@ export const ADMIN_NAV: NavItem[] = [
   { label: "Staff", href: "/admin/staff", icon: UserCog },
   { label: "Customers", href: "/admin/customers", icon: Users },
   { label: "Invoices", href: "/admin/invoices", icon: FileText },
+  { label: "Email", href: "/admin/mail", icon: Mail },
   { label: "Services", href: "/admin/services", icon: Sparkles },
   { label: "Reviews", href: "/admin/reviews", icon: Star },
   { label: "Settings", href: "/admin/settings", icon: Settings },

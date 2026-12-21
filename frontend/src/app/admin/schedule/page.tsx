@@ -134,6 +134,7 @@ export default function AdminSchedulePage() {
           jobsByDate={byDate}
           onDayClick={setSelected}
           onBook={openCreate}
+          onReschedule={(id, date) => reschedule.mutate({ id, date })}
           onVisibleMonthChange={setVisibleMonth}
         />
       ) : (
@@ -146,6 +147,7 @@ export default function AdminSchedulePage() {
         onCreate={(date) => openCreate({ date })}
         onReschedule={(id, date) => reschedule.mutate({ id, date })}
         onDayClick={setSelected}
+        time24
       />
 
         </>
@@ -202,7 +204,7 @@ export default function AdminSchedulePage() {
               <p className="py-8 text-center text-sm text-muted-foreground">No jobs scheduled.</p>
             ) : (
               selectedBookings.slice().sort((a, b) => a.start_time.localeCompare(b.start_time)).map((b) => (
-                <DayBookingRow key={b.id} booking={b} onClick={() => { setDetailId(b.id); setSelected(null); }} />
+                <DayBookingRow key={b.id} booking={b} time24 onClick={() => { setDetailId(b.id); setSelected(null); }} />
               ))
             )}
           </div>

@@ -316,6 +316,7 @@ export default function AdminBookingsPage() {
             onBookingClick={setDetailId}
             onCreate={(date) => openNew("work", date)}
             onReschedule={(id, date) => reschedule.mutate({ id, date })}
+            time24
           />
         ) : (
           <BookingTimeGrid
@@ -325,6 +326,7 @@ export default function AdminBookingsPage() {
             onMove={(id, date, startTime) => moveJob.mutate({ id, date, startTime })}
             onResize={(id, hours) => resizeJob.mutate({ id, hours })}
             onCreate={(date) => openNew("work", date)}
+            time24
           />
         )
       ) : list.isLoading ? (

@@ -293,6 +293,7 @@ class BookingController extends Controller
             return [
                 'id' => $cleaner->id,
                 'name' => $cleaner->user?->name,
+                'avatar_url' => $cleaner->user?->avatar_path ? asset('storage/'.$cleaner->user->avatar_path) : null,
                 'rating_avg' => (float) $cleaner->rating_avg,
                 'eligible' => $verdict['eligible'],
                 'reasons' => $verdict['reasons'],

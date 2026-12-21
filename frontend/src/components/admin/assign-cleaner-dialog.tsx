@@ -1,5 +1,6 @@
 "use client";
 
+import { PersonAvatar } from "@/components/shared/person-avatar";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 interface EligibleCleaner {
   id: number;
   name: string;
+  avatar_url: string | null;
   rating_avg: number;
   eligible: boolean;
   reasons: string[];
@@ -120,6 +122,7 @@ export function AssignCleanerDialog({
                   title={c.reasons.join(" ")}
                 >
                   <Checkbox checked={checked} onCheckedChange={() => toggle(c)} />
+                  <PersonAvatar name={c.name} src={c.avatar_url} className="h-7 w-7 text-[10px]" />
                   <span className="flex-1 font-medium">{c.name}</span>
                   <span className={cn("text-xs", c.eligible ? "text-muted-foreground" : "text-amber-600")}>{c.eligible ? `★ ${c.rating_avg}` : c.reasons[0] ?? "ineligible"}</span>
                 </label>
