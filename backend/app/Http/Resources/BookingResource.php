@@ -114,6 +114,7 @@ class BookingResource extends JsonResource
                 'avatar_url' => $cleaner->user?->avatar_path ? asset('storage/'.$cleaner->user->avatar_path) : null,
             ])->values()),
             'address' => new AddressResource($this->whenLoaded('address')),
+            'photos' => JobPhotoResource::collection($this->whenLoaded('photos')),
             'review' => new ReviewResource($this->whenLoaded('review')),
             'status_history' => BookingStatusHistoryResource::collection($this->whenLoaded('statusHistory')),
 

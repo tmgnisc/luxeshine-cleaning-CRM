@@ -3,10 +3,13 @@
 namespace App\Services;
 
 use App\Enums\BookingStatus;
+use App\Enums\OpportunitySource;
+use App\Enums\OpportunityStage;
 use App\Enums\VerificationStatus;
 use App\Models\Booking;
 use App\Models\Cleaner;
 use App\Models\Customer;
+use App\Models\Opportunity;
 use App\Models\Review;
 use Illuminate\Support\Collection;
 
@@ -152,5 +155,130 @@ class StatsService
                 ->whereDate('scheduled_date', '<', today())
                 ->count(),
         ];
+    }
+
+    /**
+     * The opportunity pipeline broken down by stage, in board order, with the
+     * offline-conversion event each stage reports back to the ad platforms.
+     *
+     * @return array<int, array{stage: string, label: string, count: int, value: float, reports_as: string|null}>
+     */
+    public function pipeline(): array
+    {
+        $rows = Opportunity::query()
+            ->selectRaw('stage, count(*) as count, coalesce(sum(value), 0) as value')
+            ->groupBy('stage')
+            ->get()
+            ->keyBy('stage');
+
+        return collect(OpportunityStage::cases())
+            ->sortBy(fn (OpportunityStage $stage) => $stage->order())
+            ->map(function (OpportunityStage $stage) use ($rows) {
+                $row = $rows->get($stage->value);
+
+                return [
+                    'stage' => $stage->value,
+                    'label' => $stage->label(),
+                    'count' => (int) ($row->count ?? 0),
+                    'value' => round((float) ($row->value ?? 0), 2),
+                    'reports_as' => $stage->reportsAs(),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * This month's leads grouped by acquisition source, with the click id each
+     * source is tracked by, how many were won, and the revenue they produced.
+     *
+     * @return array<int, array{source: string, label: string, click_id: string, leads: int, won: int, revenue: float}>
+     */
+    public function attribution(): array
+    {
+        $opportunities = Opportunity::thisMonth()->get(['source', 'stage', 'value']);
+
+        return collect(OpportunitySource::cases())
+            ->map(function (OpportunitySource $source) use ($opportunities) {
+                $group = $opportunities->where('source', $source);
+                $won = $group->filter(fn (Opportunity $o) => $o->stage->isWon());
+
+                return [
+                    'source' => $source->value,
+                    'label' => $source->label(),
+                    'click_id' => $source->clickIdField() ?? 'none',
+                    'leads' => $group->count(),
+                    'won' => $won->count(),
+                    'revenue' => round((float) $won->sum('value'), 2),
+                ];
+            })
+            ->filter(fn (array $row) => $row['leads'] > 0)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Response-time service levels plus this month's win metrics, mirroring the
+     * dashboard's "Response times" and "Won opportunities" tiles.
+     *
+     * @return array<string, mixed>
+     */
+    public function leadMetrics(): array
+    {
+        $openStages = array_map(
+            fn (OpportunityStage $stage) => $stage->value,
+            array_filter(OpportunityStage::cases(), fn (OpportunityStage $stage) => $stage->isOpen()),
+        );
+
+        $openLeads = Opportunity::whereIn('stage', $openStages)->count();
+        $awaiting = Opportunity::whereIn('stage', $openStages)->whereNull('first_response_at');
+        $awaitingCount = (clone $awaiting)->count();
+        $oldestWaitStart = (clone $awaiting)->min('created_at');
+
+        $responded = Opportunity::whereNotNull('first_response_at')->get(['created_at', 'first_response_at']);
+        $durations = $responded
+            ->map(fn (Opportunity $o) => abs($o->created_at->diffInMinutes($o->first_response_at)))
+            ->sort()
+            ->values();
+
+        $wonThisMonth = Opportunity::thisMonth()
+            ->whereIn('stage', [OpportunityStage::Won->value, OpportunityStage::JobDone->value]);
+        $wonCount = (clone $wonThisMonth)->count();
+        $wonValue = round((float) (clone $wonThisMonth)->sum('value'), 2);
+        $enquiriesThisMonth = Opportunity::thisMonth()->count();
+
+        return [
+            'awaiting_first_reply' => $awaitingCount,
+            'open_leads' => $openLeads,
+            'oldest_wait_days' => $oldestWaitStart ? (int) abs(now()->diffInDays($oldestWaitStart)) : 0,
+            'median_response_minutes' => $this->median($durations),
+            'responded_count' => $responded->count(),
+            'won_count' => $wonCount,
+            'won_value' => $wonValue,
+            'enquiries_this_month' => $enquiriesThisMonth,
+            'won_rate' => $enquiriesThisMonth > 0 ? (int) round($wonCount / $enquiriesThisMonth * 100) : 0,
+        ];
+    }
+
+    /**
+     * Median of an already-sorted numeric collection, rounded to a whole number.
+     *
+     * @param  Collection<int, int|float>  $sorted
+     */
+    private function median(Collection $sorted): int
+    {
+        $count = $sorted->count();
+
+        if ($count === 0) {
+            return 0;
+        }
+
+        $middle = intdiv($count, 2);
+
+        if ($count % 2 === 0) {
+            return (int) round(($sorted[$middle - 1] + $sorted[$middle]) / 2);
+        }
+
+        return (int) round($sorted[$middle]);
     }
 }

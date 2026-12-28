@@ -75,7 +75,7 @@ class BookingController extends Controller
 
     public function show(Booking $booking): JsonResponse
     {
-        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user', 'address', 'review', 'statusHistory.changedBy']);
+        $booking->load(['customer.user', 'service', 'services', 'cleaner.user', 'cleaners.user', 'address', 'review', 'statusHistory.changedBy', 'photos.cleaner.user']);
 
         return $this->ok(new BookingResource($booking));
     }

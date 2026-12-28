@@ -3,15 +3,21 @@
 namespace App\Http\Controllers\Api\V1\Cleaner;
 
 use App\Enums\BookingStatus;
+use App\Enums\JobPhotoType;
 use App\Http\Concerns\ApiResponses;
 use App\Http\Concerns\HandlesResourceQueries;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Cleaner\StoreJobPhotoRequest;
 use App\Http\Resources\BookingResource;
+use App\Http\Resources\JobPhotoResource;
 use App\Models\Booking;
 use App\Models\Cleaner;
+use App\Models\JobPhoto;
 use App\Services\BookingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class JobController extends Controller
 {
@@ -38,7 +44,7 @@ class JobController extends Controller
     public function show(Request $request, Booking $booking): JsonResponse
     {
         $this->ensureOwns($request, $booking);
-        $booking->load(['service', 'customer.user', 'address']);
+        $booking->load(['service', 'customer.user', 'address', 'photos.cleaner.user']);
 
         return $this->ok(new BookingResource($booking));
     }
@@ -46,17 +52,79 @@ class JobController extends Controller
     public function start(Request $request, Booking $booking): JsonResponse
     {
         $this->ensureOwns($request, $booking);
-        $booking = $this->bookings->changeStatus($booking, BookingStatus::InProgress, $request->user(), 'Job started by cleaner.');
 
-        return $this->ok(new BookingResource($booking->load(['service', 'customer.user'])), 'Job started.');
+        if (! $booking->hasPhotoOfType(JobPhotoType::Before)) {
+            throw ValidationException::withMessages([
+                'photos' => ['Add at least one "before" photo before checking in.'],
+            ]);
+        }
+
+        $booking = $this->bookings->changeStatus($booking, BookingStatus::InProgress, $request->user(), 'Checked in by cleaner.');
+
+        return $this->ok(new BookingResource($booking->load(['service', 'customer.user', 'photos.cleaner.user'])), 'Checked in. Job started.');
     }
 
     public function complete(Request $request, Booking $booking): JsonResponse
     {
         $this->ensureOwns($request, $booking);
-        $booking = $this->bookings->changeStatus($booking, BookingStatus::Completed, $request->user(), 'Job completed by cleaner.');
 
-        return $this->ok(new BookingResource($booking->load(['service', 'customer.user'])), 'Job completed.');
+        if (! $booking->hasPhotoOfType(JobPhotoType::After)) {
+            throw ValidationException::withMessages([
+                'photos' => ['Add at least one "after" photo before checking out.'],
+            ]);
+        }
+
+        $booking = $this->bookings->changeStatus($booking, BookingStatus::Completed, $request->user(), 'Checked out by cleaner.');
+
+        return $this->ok(new BookingResource($booking->load(['service', 'customer.user', 'photos.cleaner.user'])), 'Checked out. Job completed.');
+    }
+
+    public function uploadPhotos(StoreJobPhotoRequest $request, Booking $booking): JsonResponse
+    {
+        $this->ensureOwns($request, $booking);
+
+        if ($booking->status->isFinal()) {
+            throw ValidationException::withMessages([
+                'photos' => ['Photos cannot be added to a completed or cancelled job.'],
+            ]);
+        }
+
+        $cleaner = $request->user()->cleaner;
+        $type = JobPhotoType::from($request->string('type')->value());
+
+        foreach ($request->file('photos') as $file) {
+            $path = $file->store("job-photos/{$booking->id}", 'public');
+
+            $booking->photos()->create([
+                'cleaner_id' => $cleaner?->id,
+                'type' => $type,
+                'disk' => 'public',
+                'path' => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'size' => $file->getSize(),
+            ]);
+        }
+
+        $photos = $booking->photos()->where('type', $type->value)->with('cleaner.user')->get();
+
+        return $this->ok(JobPhotoResource::collection($photos), 'Photos uploaded.');
+    }
+
+    public function destroyPhoto(Request $request, Booking $booking, JobPhoto $photo): JsonResponse
+    {
+        $this->ensureOwns($request, $booking);
+        abort_unless($photo->booking_id === $booking->id, 404, 'Resource not found.');
+
+        if ($booking->status->isFinal()) {
+            throw ValidationException::withMessages([
+                'photos' => ['Photos cannot be removed from a completed or cancelled job.'],
+            ]);
+        }
+
+        Storage::disk($photo->disk)->delete($photo->path);
+        $photo->delete();
+
+        return $this->ok(null, 'Photo removed.');
     }
 
     private function cleaner(Request $request): Cleaner

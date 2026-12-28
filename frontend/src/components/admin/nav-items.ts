@@ -2,6 +2,7 @@ import {
   CalendarDays,
   LayoutDashboard,
   ClipboardList,
+  Target,
   Users,
   UserCog,
   Sparkles,
@@ -26,6 +27,7 @@ export interface NavItem {
 export const ADMIN_NAV: NavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard, exact: true },
   { label: "Bookings", href: "/admin/bookings", icon: ClipboardList },
+  { label: "Opportunities", href: "/admin/opportunities", icon: Target },
   { label: "Airbnb", href: "/admin/schedule", icon: CalendarDays },
   { label: "Integrations", href: "/admin/integrations", icon: PlugZap },
   { label: "Staff", href: "/admin/staff", icon: UserCog },

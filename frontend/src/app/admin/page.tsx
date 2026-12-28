@@ -1,5 +1,6 @@
 "use client";
 
+import { PipelineDashboard } from "@/components/admin/pipeline-dashboard";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { BookingStatusBadge } from "@/components/shared/status-badge";
@@ -119,6 +120,8 @@ export default function AdminDashboardPage() {
           <StatCard label="Staff" value={s.staff_total} hint={`${s.staff_available} available`} icon={Users} accent="amber" />
         </div>
       )}
+
+      <PipelineDashboard />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="rounded-2xl lg:col-span-2">

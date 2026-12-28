@@ -10,7 +10,7 @@ import { useCurrency } from "@/hooks/use-settings";
 import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
-import type { Booking, BookingStatus, Customer, Invoice, PriceType } from "@/lib/types";
+import type { Booking, BookingStatus, Customer, Invoice, JobPhoto, PriceType } from "@/lib/types";
 import { ArrowRightLeft, Copy, FileText, Mail, MapPin, Minus, Pencil, Phone, Plus, UserPlus } from "lucide-react";
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingDuplicateDialog } from "@/components/admin/booking-duplicate-dialog";
@@ -21,6 +21,7 @@ import { StaffDetailSheet } from "@/components/admin/staff-detail-sheet";
 import { QuoteTag } from "@/components/admin/booking-month-calendar";
 import { NotesEditor, saveJobNotes } from "@/components/admin/notes-editor";
 import Link from "next/link";
+import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -269,6 +270,14 @@ export function BookingDetailSheet({
               </div>
             ) : null}
 
+            {booking.photos && booking.photos.length > 0 ? (
+              <div className="space-y-3">
+                <p className="font-medium">Job photos</p>
+                <JobPhotoGallery title="Before" photos={booking.photos.filter((p) => p.type === "before")} />
+                <JobPhotoGallery title="After" photos={booking.photos.filter((p) => p.type === "after")} />
+              </div>
+            ) : null}
+
             <div>
               <p className="mb-2 font-medium">Status timeline</p>
               <ol className="space-y-2 border-l-2 border-border pl-4">
@@ -418,6 +427,27 @@ function DurationEditor({ hours, startTime, endTime, pending, onSave }: { hours:
             <Button size="sm" disabled={pending} onClick={() => onSave(draft)}>Save</Button>
           </div>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+function JobPhotoGallery({ title, photos }: { title: string; photos: JobPhoto[] }) {
+  if (photos.length === 0) {
+    return (
+      <div className="text-xs text-muted-foreground">{title}: none</div>
+    );
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</p>
+      <div className="grid grid-cols-4 gap-2">
+        {photos.map((photo) => (
+          <a key={photo.id} href={photo.url} target="_blank" rel="noopener noreferrer" className="relative aspect-square overflow-hidden rounded-lg border bg-muted">
+            <Image src={photo.url} alt={photo.original_name ?? title} fill sizes="100px" className="object-cover" unoptimized />
+          </a>
+        ))}
       </div>
     </div>
   );

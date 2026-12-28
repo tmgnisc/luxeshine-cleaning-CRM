@@ -1,14 +1,15 @@
 "use client";
 
+import { JobPhotoPanel } from "@/components/portal/job-photo-panel";
 import { BookingStatusBadge } from "@/components/shared/status-badge";
 import { LoadingCards } from "@/components/shared/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { apiGet, apiSend } from "@/lib/api";
-import { formatDate, formatTime24 } from "@/lib/format";
+import { apiGet, apiSend, ApiError } from "@/lib/api";
+import { formatDate, formatDateTime, formatTime24 } from "@/lib/format";
 import type { Booking } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, MapPin, Phone } from "lucide-react";
+import { ArrowLeft, Clock, LogIn, LogOut, MapPin, Phone } from "lucide-react";
 import Link from "next/link";
 import { use } from "react";
 import { toast } from "sonner";
@@ -18,10 +19,15 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
   const qc = useQueryClient();
   const { data: j, isLoading } = useQuery({ queryKey: ["cleaner", "job", id], queryFn: () => apiGet<Booking>(`cleaner/jobs/${id}`) });
 
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["cleaner", "job", id] });
+    qc.invalidateQueries({ queryKey: ["cleaner"] });
+  };
+
   const act = useMutation({
     mutationFn: (action: "start" | "complete") => apiSend("post", `cleaner/jobs/${id}/${action}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["cleaner", "job", id] }); qc.invalidateQueries({ queryKey: ["cleaner"] }); toast.success("Job updated."); },
-    onError: (e: unknown) => toast.error(e instanceof Error ? e.message : "Action failed."),
+    onSuccess: (_d, action) => { refresh(); toast.success(action === "start" ? "Checked in." : "Checked out."); },
+    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Action failed."),
   });
 
   if (isLoading || !j) return <LoadingCards count={1} />;
@@ -29,6 +35,11 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
   const addr = j.address_snapshot;
   const addrLine = addr ? [addr.line1, addr.suburb ?? addr.area, addr.city, addr.postal_code].filter(Boolean).join(", ") : "";
   const mapsQuery = addr ? encodeURIComponent(addrLine) : "";
+
+  const photos = j.photos ?? [];
+  const beforePhotos = photos.filter((p) => p.type === "before");
+  const afterPhotos = photos.filter((p) => p.type === "after");
+  const isFinal = j.status === "completed" || j.status === "cancelled";
 
   return (
     <div className="space-y-6">
@@ -68,8 +79,53 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
         </CardContent>
       </Card>
 
-      {j.status === "confirmed" ? <Button size="lg" className="w-full" onClick={() => act.mutate("start")}>Start job</Button> : null}
-      {j.status === "in_progress" ? <Button size="lg" className="w-full" onClick={() => act.mutate("complete")}>Mark as complete</Button> : null}
+      {/* Check-in / check-out times */}
+      {(j.started_at || j.completed_at) ? (
+        <Card className="rounded-2xl">
+          <CardHeader><CardTitle className="text-base">Time on site</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {j.started_at ? (
+              <div className="flex items-center gap-2"><LogIn className="h-4 w-4 text-muted-foreground" /><span className="text-muted-foreground">Checked in</span><span className="ml-auto font-medium">{formatDateTime(j.started_at)}</span></div>
+            ) : null}
+            {j.completed_at ? (
+              <div className="flex items-center gap-2"><LogOut className="h-4 w-4 text-muted-foreground" /><span className="text-muted-foreground">Checked out</span><span className="ml-auto font-medium">{formatDateTime(j.completed_at)}</span></div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {/* Photos */}
+      <Card className="rounded-2xl">
+        <CardHeader><CardTitle className="text-base">Job photos</CardTitle></CardHeader>
+        <CardContent className="space-y-6">
+          <JobPhotoPanel bookingId={j.id} type="before" photos={beforePhotos} disabled={isFinal} onChanged={refresh} />
+          <JobPhotoPanel bookingId={j.id} type="after" photos={afterPhotos} disabled={isFinal} onChanged={refresh} />
+        </CardContent>
+      </Card>
+
+      {/* Check-in */}
+      {j.status === "confirmed" ? (
+        <div className="space-y-2">
+          <Button size="lg" className="w-full" disabled={beforePhotos.length === 0 || act.isPending} onClick={() => act.mutate("start")}>
+            <LogIn className="h-4 w-4" /> Check in &amp; start job
+          </Button>
+          {beforePhotos.length === 0 ? (
+            <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3.5 w-3.5" /> Add at least one before photo to check in.</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Check-out */}
+      {j.status === "in_progress" ? (
+        <div className="space-y-2">
+          <Button size="lg" className="w-full" disabled={afterPhotos.length === 0 || act.isPending} onClick={() => act.mutate("complete")}>
+            <LogOut className="h-4 w-4" /> Check out &amp; complete job
+          </Button>
+          {afterPhotos.length === 0 ? (
+            <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3.5 w-3.5" /> Add at least one after photo to check out.</p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

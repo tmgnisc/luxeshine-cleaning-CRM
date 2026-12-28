@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\InvoiceController;
 use App\Http\Controllers\Api\V1\Admin\MailController;
+use App\Http\Controllers\Api\V1\Admin\OpportunityController;
 use App\Http\Controllers\Api\V1\Admin\ReviewController as AdminReviewController;
 use App\Http\Controllers\Api\V1\Admin\ScheduleController;
 use App\Http\Controllers\Api\V1\Admin\SearchController;
@@ -31,6 +32,7 @@ use App\Http\Controllers\Api\V1\Customer\BookingController as CustomerBookingCon
 use App\Http\Controllers\Api\V1\Customer\ReviewController as CustomerReviewController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\Public\GuestBookingController;
+use App\Http\Controllers\Api\V1\Public\LeadController;
 use App\Http\Controllers\Api\V1\Public\PublicController;
 use Illuminate\Support\Facades\Route;
 
@@ -73,6 +75,9 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('reviews', [PublicController::class, 'reviews']);
         Route::get('availability', [PublicController::class, 'availability']);
         Route::post('contact', [PublicController::class, 'contact'])->middleware('throttle:auth');
+
+        // Website enquiry form — captures a lead + its ad-attribution as an opportunity.
+        Route::post('leads', [LeadController::class, 'store'])->middleware('throttle:auth');
 
         // Guest (no-account) one-off bookings, managed via an emailed token link.
         Route::post('bookings', [GuestBookingController::class, 'store'])->middleware('throttle:bookings');
@@ -121,6 +126,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('jobs/{booking}', [JobController::class, 'show']);
         Route::post('jobs/{booking}/start', [JobController::class, 'start']);
         Route::post('jobs/{booking}/complete', [JobController::class, 'complete']);
+        Route::post('jobs/{booking}/photos', [JobController::class, 'uploadPhotos']);
+        Route::delete('jobs/{booking}/photos/{photo}', [JobController::class, 'destroyPhoto']);
 
         // Reviews
         Route::get('reviews', [CleanerReviewController::class, 'index']);
@@ -151,6 +158,18 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('dashboard/bookings-by-status', [AdminDashboardController::class, 'bookingsByStatus']);
         Route::get('dashboard/today-jobs', [AdminDashboardController::class, 'todayJobs']);
         Route::get('dashboard/top-cleaners', [AdminDashboardController::class, 'topCleaners']);
+        Route::get('dashboard/pipeline', [AdminDashboardController::class, 'pipeline']);
+        Route::get('dashboard/attribution', [AdminDashboardController::class, 'attribution']);
+        Route::get('dashboard/lead-metrics', [AdminDashboardController::class, 'leadMetrics']);
+
+        // Opportunity pipeline (sales CRM)
+        Route::get('opportunities', [OpportunityController::class, 'index']);
+        Route::get('opportunities/board', [OpportunityController::class, 'board']);
+        Route::post('opportunities', [OpportunityController::class, 'store']);
+        Route::get('opportunities/{opportunity}', [OpportunityController::class, 'show']);
+        Route::match(['put', 'patch'], 'opportunities/{opportunity}', [OpportunityController::class, 'update']);
+        Route::patch('opportunities/{opportunity}/stage', [OpportunityController::class, 'moveStage']);
+        Route::delete('opportunities/{opportunity}', [OpportunityController::class, 'destroy']);
 
         // Global search & activity log
         Route::get('search', [SearchController::class, 'index']);

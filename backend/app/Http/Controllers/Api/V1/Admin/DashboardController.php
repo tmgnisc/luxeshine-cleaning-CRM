@@ -50,4 +50,19 @@ class DashboardController extends Controller
     {
         return $this->ok($this->stats->topCleaners((int) $request->integer('limit', 5)));
     }
+
+    public function pipeline(): JsonResponse
+    {
+        return $this->ok($this->stats->pipeline());
+    }
+
+    public function attribution(): JsonResponse
+    {
+        return $this->ok($this->stats->attribution());
+    }
+
+    public function leadMetrics(): JsonResponse
+    {
+        return $this->ok($this->stats->leadMetrics());
+    }
 }

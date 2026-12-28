@@ -143,8 +143,112 @@ export interface Booking {
   cleaner?: CleanerSummary | null;
   cleaners?: { id: number; name: string; phone: string | null; avatar_url?: string | null }[];
   address?: Address;
+  photos?: JobPhoto[];
   review?: Review | null;
   status_history?: BookingStatusHistory[];
+  created_at: string;
+}
+
+export type OpportunityStage =
+  | "new_enquiry"
+  | "contacted"
+  | "quote_sent"
+  | "follow_up"
+  | "won"
+  | "job_done"
+  | "lost";
+
+export type OpportunitySource = "google_ads" | "meta" | "tiktok" | "direct" | "referral" | "other";
+
+export interface Opportunity {
+  id: number;
+  reference: string;
+  contact_name: string;
+  contact_email: string | null;
+  contact_phone: string | null;
+  title: string | null;
+  stage: OpportunityStage;
+  stage_label: string;
+  reports_as: string | null;
+  value: number;
+  source: OpportunitySource;
+  source_label: string;
+  click_id_field: string | null;
+  is_won: boolean;
+  is_lost: boolean;
+  gclid: string | null;
+  fbclid: string | null;
+  ttclid: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_term: string | null;
+  utm_content: string | null;
+  landing_page: string | null;
+  referrer: string | null;
+  notes: string | null;
+  lost_reason: string | null;
+  customer_id: number | null;
+  booking_id: number | null;
+  service_id: number | null;
+  assigned_to: number | null;
+  service?: { id: number; name: string } | null;
+  assignee?: { id: number; name: string } | null;
+  first_response_at: string | null;
+  won_at: string | null;
+  lost_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PipelineColumn {
+  stage: OpportunityStage;
+  label: string;
+  reports_as: string | null;
+  count: number;
+  value: number;
+  opportunities: Opportunity[];
+}
+
+export interface PipelineRow {
+  stage: OpportunityStage;
+  label: string;
+  count: number;
+  value: number;
+  reports_as: string | null;
+}
+
+export interface AttributionRow {
+  source: OpportunitySource;
+  label: string;
+  click_id: string;
+  leads: number;
+  won: number;
+  revenue: number;
+}
+
+export interface LeadMetrics {
+  awaiting_first_reply: number;
+  open_leads: number;
+  oldest_wait_days: number;
+  median_response_minutes: number;
+  responded_count: number;
+  won_count: number;
+  won_value: number;
+  enquiries_this_month: number;
+  won_rate: number;
+}
+
+export type JobPhotoType = "before" | "after";
+
+export interface JobPhoto {
+  id: number;
+  booking_id: number;
+  type: JobPhotoType;
+  url: string;
+  original_name: string | null;
+  size: number | null;
+  uploaded_by?: string | null;
   created_at: string;
 }
 

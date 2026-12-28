@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\BookingSource;
 use App\Enums\BookingStatus;
+use App\Enums\JobPhotoType;
 use Database\Factories\BookingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -157,6 +158,20 @@ class Booking extends Model
     public function review(): HasOne
     {
         return $this->hasOne(Review::class);
+    }
+
+    public function photos(): HasMany
+    {
+        return $this->hasMany(JobPhoto::class)->orderBy('created_at');
+    }
+
+    public function hasPhotoOfType(JobPhotoType $type): bool
+    {
+        if ($this->relationLoaded('photos')) {
+            return $this->photos->contains('type', $type);
+        }
+
+        return $this->photos()->where('type', $type->value)->exists();
     }
 
     /**
