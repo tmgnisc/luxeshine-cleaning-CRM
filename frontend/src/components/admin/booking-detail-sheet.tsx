@@ -11,7 +11,7 @@ import { apiGet, apiSend, ApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
 import type { Booking, BookingStatus, Customer, Invoice, JobPhoto, PriceType } from "@/lib/types";
-import { ArrowRightLeft, Copy, FileText, Mail, MapPin, Minus, Pencil, Phone, Plus, UserPlus } from "lucide-react";
+import { ArrowRightLeft, Copy, FileText, Loader2, Mail, MapPin, Minus, Pencil, Phone, Plus, UserPlus } from "lucide-react";
 import { AssignCleanerDialog } from "@/components/admin/assign-cleaner-dialog";
 import { BookingDuplicateDialog } from "@/components/admin/booking-duplicate-dialog";
 import { BookingFormDialog } from "@/components/admin/booking-form-dialog";
@@ -50,7 +50,7 @@ export function BookingDetailSheet({
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [staffId, setStaffId] = useState<number | null>(null);
 
-  const { data: booking } = useQuery({
+  const { data: booking, isPending, isError, error, refetch } = useQuery({
     queryKey: ["admin", "booking", bookingId],
     queryFn: () => apiGet<Booking>(`admin/bookings/${bookingId}`),
     enabled: open && !!bookingId,
@@ -128,6 +128,23 @@ export function BookingDetailSheet({
             {booking ? `${formatDate(booking.scheduled_date)} · ${formatTime(booking.start_time)}–${formatTime(booking.end_time)}` : ""}
           </SheetDescription>
         </SheetHeader>
+
+        {!booking && isPending ? (
+          <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading booking…
+          </div>
+        ) : null}
+
+        {!booking && isError ? (
+          <div className="space-y-3 py-16 text-center text-sm">
+            <p className="font-medium text-foreground">Couldn&apos;t load this booking.</p>
+            <p className="text-muted-foreground">
+              {error instanceof ApiError ? error.message : "Something went wrong fetching the details."}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => refetch()}>Try again</Button>
+          </div>
+        ) : null}
 
         {booking ? (
           <div className="space-y-5 py-4 text-sm">
