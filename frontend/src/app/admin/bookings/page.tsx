@@ -25,18 +25,30 @@ import { formatDate, formatTime } from "@/lib/format";
 import { BOOKING_STATUS, NEXT_STATUSES } from "@/lib/status";
 import type { Booking, BookingStatus, BookingType, BulkDeleteResult, ScheduleDay } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { addDays, addMonths, addWeeks, eachDayOfInterval, endOfWeek, startOfWeek } from "date-fns";
 import { format } from "date-fns";
 import { CalendarClock, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Copy, Download, Eye, List, Trash2, UserPlus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 const STATUS_KEYS: BookingStatus[] = ["pending", "confirmed", "in_progress", "completed", "cancelled"];
 
 export default function AdminBookingsPage() {
+  // useSearchParams() must sit under a Suspense boundary (Next.js App Router).
+  return (
+    <Suspense fallback={null}>
+      <BookingsView />
+    </Suspense>
+  );
+}
+
+function BookingsView() {
   const qc = useQueryClient();
   const currency = useCurrency();
+  const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<string>("all");
@@ -52,6 +64,20 @@ export default function AdminBookingsPage() {
   const [detailId, setDetailId] = useState<number | null>(null);
   const [assignFor, setAssignFor] = useState<Booking | null>(null);
   const [duplicateFor, setDuplicateFor] = useState<Booking | null>(null);
+
+  // Open a booking directly from a link that carries its id: the email
+  // "Open in admin" button (via the /admin/bookings/[id] redirect) and the
+  // global search both land here as /admin/bookings?focus=<id>. The sheet
+  // fetches the booking by id, so it works even when the row isn't on this
+  // page. Strip the param afterwards so closing the sheet and refreshing
+  // behave normally.
+  useEffect(() => {
+    const focus = Number(searchParams.get("focus"));
+    if (focus) {
+      setDetailId(focus);
+      router.replace("/admin/bookings");
+    }
+  }, [searchParams, router]);
 
   const params = {
     page,
