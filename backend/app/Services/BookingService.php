@@ -92,6 +92,7 @@ class BookingService
                 'total_price' => $total,
                 'price_overridden' => $overridden,
                 'price_type' => $priceType,
+                'photos_required' => $data['photos_required'] ?? true,
                 'status' => BookingStatus::Pending,
                 'customer_notes' => $data['customer_notes'] ?? null,
                 'internal_notes' => $data['internal_notes'] ?? null,
@@ -524,11 +525,10 @@ class BookingService
         $booking->load(['customer.user', 'service', 'cleaner.user']);
         $this->dispatchStatusNotifications($booking, $to, $actor, $cancellationReason);
 
-        // Approving a pending booking (confirming it) is what releases the
-        // staff assignment emails that were held back while it awaited sign-off.
-        if ($from === BookingStatus::Pending
-            && $to === BookingStatus::Confirmed
-            && $this->settings->bool('require_admin_approval', true)) {
+        // Confirming a pending booking is what releases the staff assignment
+        // emails held back while it was pending — staff only hear about
+        // confirmed work. This always runs, independent of the approval gate.
+        if ($from === BookingStatus::Pending && $to === BookingStatus::Confirmed) {
             $this->releaseHeldStaffNotifications($booking);
         }
 

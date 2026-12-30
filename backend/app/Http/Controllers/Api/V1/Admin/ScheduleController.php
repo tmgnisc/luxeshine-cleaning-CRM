@@ -86,6 +86,7 @@ class ScheduleController extends Controller
                     })
                     ->orderBy('starts_on');
             }])
+            ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
 

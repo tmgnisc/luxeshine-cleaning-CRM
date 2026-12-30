@@ -64,9 +64,10 @@ class BookingNotifier
             return;
         }
 
-        // Hold a pending booking's assignment email until it is approved.
-        if ($this->approvalRequired()
-            && $booking->status === BookingStatus::Pending
+        // Staff are only ever told about confirmed work: a pending job's
+        // assignment email is always held back until the booking is confirmed
+        // (which releases it), regardless of the customer-facing approval gate.
+        if ($booking->status === BookingStatus::Pending
             && in_array($event, self::HELD_STAFF_EVENTS, true)) {
             return;
         }

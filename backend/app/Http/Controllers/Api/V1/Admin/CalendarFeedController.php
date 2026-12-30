@@ -27,9 +27,29 @@ class CalendarFeedController extends Controller
 
     public function index(): JsonResponse
     {
-        $feeds = CalendarFeed::query()->with('customer.user')->orderBy('name')->get();
+        $feeds = CalendarFeed::query()->with('customer.user')->orderBy('sort_order')->orderBy('name')->get();
 
         return $this->ok(CalendarFeedResource::collection($feeds)->resolve());
+    }
+
+    /**
+     * Persist the office's preferred row order for the multi-calendar. Accepts
+     * the full list of feed ids in the desired order.
+     */
+    public function reorder(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'ids' => ['required', 'array'],
+            'ids.*' => ['integer', Rule::exists('calendar_feeds', 'id')],
+        ]);
+
+        foreach (array_values($data['ids']) as $position => $id) {
+            CalendarFeed::whereKey($id)->update(['sort_order' => $position]);
+        }
+
+        $this->activity->log('calendar_feed.reordered', null, ['ids' => $data['ids']]);
+
+        return $this->ok(null, 'Calendar order updated.');
     }
 
     public function store(Request $request): JsonResponse
@@ -122,6 +142,7 @@ class CalendarFeedController extends Controller
             'duration_hours' => ['required', 'numeric', 'min:0.5', 'max:24'],
             'price_type' => ['sometimes', Rule::in(['hourly', 'fixed', 'estimate', 'tbd'])],
             'total_price' => ['nullable', 'numeric', 'min:0'],
+            'photos_required' => ['sometimes', 'boolean'],
             'cleaner_ids' => ['nullable', 'array'],
             'cleaner_ids.*' => ['integer', Rule::exists('cleaners', 'id')],
             'allow_unavailable' => ['sometimes', 'boolean'],
@@ -130,6 +151,18 @@ class CalendarFeedController extends Controller
 
         // Carry the stay's own notes through to the job when the office didn't add any.
         $data['internal_notes'] ??= trim(($calendarEvent->summary ? $calendarEvent->summary.' — ' : '').($calendarEvent->notes ?? '')) ?: null;
+
+        $feed = $calendarEvent->feed;
+
+        // Default the price to the feed's agreed flat turnover rate when the
+        // office didn't set one, so Airbnb cleans are priced without retyping.
+        if ($feed?->fixed_rate !== null && ! array_key_exists('price_type', $data)) {
+            $data['price_type'] = 'fixed';
+            $data['total_price'] ??= (float) $feed->fixed_rate;
+        }
+
+        // Inherit the feed's photo policy unless the office overrode it.
+        $data['photos_required'] ??= $feed?->photos_required ?? true;
 
         $booking = $bookings->create($data, $request->user(), BookingSource::Admin, enforceCustomerRules: false);
 
@@ -149,6 +182,8 @@ class CalendarFeedController extends Controller
             'source' => ['sometimes', Rule::in(['airbnb', 'booking_com', 'vrbo', 'google', 'ical', 'other'])],
             'location' => ['sometimes', 'nullable', 'string', 'max:255'],
             'customer_id' => ['sometimes', 'nullable', 'integer', 'exists:customers,id'],
+            'fixed_rate' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:999999.99'],
+            'photos_required' => ['sometimes', 'boolean'],
             'url' => [$feed ? 'sometimes' : 'required', 'url', 'max:2048'],
             'is_active' => ['sometimes', 'boolean'],
         ]);

@@ -13,13 +13,14 @@ export function StatCard({
   value: string | number;
   hint?: string;
   icon?: LucideIcon;
-  accent?: "primary" | "blue" | "amber" | "teal";
+  accent?: "primary" | "blue" | "amber" | "teal" | "violet";
 }) {
   const accentClass = {
     primary: "bg-primary/10 text-primary",
     blue: "bg-blue-100 text-blue-700",
     amber: "bg-amber-100 text-amber-700",
     teal: "bg-teal-100 text-teal-700",
+    violet: "bg-violet-100 text-violet-700",
   }[accent];
 
   return (

@@ -51,6 +51,7 @@ export function BookingFormDialog({
   initialJobNotes,
   initialType,
   calendarEventId,
+  initialFixedRate,
   editBooking,
 }: {
   open: boolean;
@@ -66,6 +67,8 @@ export function BookingFormDialog({
   initialType?: BookingType;
   /** When set, the booking is created by converting this Airbnb/iCal stay. */
   calendarEventId?: number | null;
+  /** The feed's agreed flat turnover price, prefilled as the fixed price. */
+  initialFixedRate?: number | null;
   /** When set, the dialog edits this existing booking instead of creating one. */
   editBooking?: Booking | null;
 }) {
@@ -91,7 +94,7 @@ export function BookingFormDialog({
   const [notes, setNotes] = useState("");
   const [jobNotes, setJobNotes] = useState("");
   const [bookingType, setBookingType] = useState<BookingType>("work");
-  const [priceType, setPriceType] = useState<PriceType>("hourly");
+  const [priceType, setPriceType] = useState<PriceType>("fixed");
   const [customPrice, setCustomPrice] = useState("");
   const [priceTouched, setPriceTouched] = useState(false);
   const [allowOverride, setAllowOverride] = useState(false);
@@ -136,8 +139,14 @@ export function BookingFormDialog({
       if (initialNotes) setNotes(initialNotes);
       if (initialJobNotes) setJobNotes(initialJobNotes);
       setBookingType(initialType ?? "work");
+      // Prefill the feed's agreed flat turnover price for a converted stay.
+      if (initialFixedRate != null) {
+        setPriceType("fixed");
+        setCustomPrice(String(initialFixedRate));
+        setPriceTouched(true);
+      }
     }
-  }, [open, editBooking, initialDate, initialNotes, initialJobNotes, initialType]);
+  }, [open, editBooking, initialDate, initialNotes, initialJobNotes, initialType, initialFixedRate]);
 
   // Prefill every field from the booking being edited. durationTouched /
   // priceTouched are set so the service-sync effects don't overwrite the saved
@@ -183,6 +192,16 @@ export function BookingFormDialog({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, linkedCustomer.data]);
+
+  // When converting an Airbnb/iCal stay into a job, preselect the "Airbnb"
+  // service by default so the office doesn't pick it every turnover.
+  useEffect(() => {
+    if (!open || editBooking || !calendarEventId) return;
+    if (serviceIds.length > 0 || !services.data?.length) return;
+    const airbnb = services.data.find((s) => /air\s*bnb/i.test(s.name));
+    if (airbnb) setServiceIds([airbnb.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editBooking, calendarEventId, services.data]);
 
   // Default to the customer's primary address once their addresses load.
   useEffect(() => {
@@ -291,7 +310,7 @@ export function BookingFormDialog({
     setNotes("");
     setJobNotes("");
     setBookingType("work");
-    setPriceType("hourly");
+    setPriceType("fixed");
     setCustomPrice("");
     setPriceTouched(false);
     setAllowOverride(false);

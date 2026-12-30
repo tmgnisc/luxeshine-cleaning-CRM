@@ -53,7 +53,7 @@ class JobController extends Controller
     {
         $this->ensureOwns($request, $booking);
 
-        if (! $booking->hasPhotoOfType(JobPhotoType::Before)) {
+        if ($booking->photos_required && ! $booking->hasPhotoOfType(JobPhotoType::Before)) {
             throw ValidationException::withMessages([
                 'photos' => ['Add at least one "before" photo before checking in.'],
             ]);
@@ -68,7 +68,7 @@ class JobController extends Controller
     {
         $this->ensureOwns($request, $booking);
 
-        if (! $booking->hasPhotoOfType(JobPhotoType::After)) {
+        if ($booking->photos_required && ! $booking->hasPhotoOfType(JobPhotoType::After)) {
             throw ValidationException::withMessages([
                 'photos' => ['Add at least one "after" photo before checking out.'],
             ]);
@@ -77,6 +77,57 @@ class JobController extends Controller
         $booking = $this->bookings->changeStatus($booking, BookingStatus::Completed, $request->user(), 'Checked out by cleaner.');
 
         return $this->ok(new BookingResource($booking->load(['service', 'customer.user', 'photos.cleaner.user'])), 'Checked out. Job completed.');
+    }
+
+    /**
+     * Manual "Clock in" — stamps when the cleaner actually began work on this
+     * job. Purely a time log: it records `work_started_at` and never touches
+     * the booking status or the photo workflow. Only available once the booking
+     * has been approved (confirmed) by the office.
+     */
+    public function clockIn(Request $request, Booking $booking): JsonResponse
+    {
+        $this->ensureOwns($request, $booking);
+        $this->assertApprovedForTimeLog($booking);
+
+        $booking->update([
+            'work_started_at' => now(),
+            // Starting a fresh log clears any previous clock-out time.
+            'work_ended_at' => null,
+        ]);
+
+        return $this->ok(new BookingResource($booking->load(['service', 'customer.user', 'photos.cleaner.user'])), 'Clocked in.');
+    }
+
+    /**
+     * Manual "Clock out" — stamps `work_ended_at`. Requires an open clock-in.
+     */
+    public function clockOut(Request $request, Booking $booking): JsonResponse
+    {
+        $this->ensureOwns($request, $booking);
+
+        if ($booking->work_started_at === null) {
+            throw ValidationException::withMessages([
+                'work_log' => ['Clock in before clocking out of this job.'],
+            ]);
+        }
+
+        $booking->update(['work_ended_at' => now()]);
+
+        return $this->ok(new BookingResource($booking->load(['service', 'customer.user', 'photos.cleaner.user'])), 'Clocked out.');
+    }
+
+    /**
+     * The manual job time log is only available after the office has approved
+     * (confirmed) the booking, so a still-pending job can't be clocked.
+     */
+    private function assertApprovedForTimeLog(Booking $booking): void
+    {
+        if (in_array($booking->status, [BookingStatus::Pending, BookingStatus::Cancelled], true)) {
+            throw ValidationException::withMessages([
+                'work_log' => ['This job must be confirmed by the office before you can clock in.'],
+            ]);
+        }
     }
 
     public function uploadPhotos(StoreJobPhotoRequest $request, Booking $booking): JsonResponse

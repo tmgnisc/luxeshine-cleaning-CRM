@@ -84,6 +84,7 @@ export default function AdminSchedulePage() {
       customerId: ev.feed_customer_id ?? null,
       jobNotes: ev.notes ?? null,
       eventId: ev.id,
+      fixedRate: ev.feed_fixed_rate ?? null,
       context: {
         property: ev.feed_name ?? "Property",
         location: where,
@@ -220,6 +221,7 @@ export default function AdminSchedulePage() {
         jobContext={prefill.context}
         initialJobNotes={prefill.jobNotes}
         calendarEventId={prefill.eventId}
+        initialFixedRate={prefill.fixedRate}
       />
       <BookingDetailSheet bookingId={detailId} open={detailId !== null} onOpenChange={(o) => !o && setDetailId(null)} />
     </div>

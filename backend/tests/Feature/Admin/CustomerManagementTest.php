@@ -4,12 +4,28 @@ namespace Tests\Feature\Admin;
 
 use App\Models\Customer;
 use App\Models\User;
+use App\Notifications\AccountInviteNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class CustomerManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_an_admin_can_resend_a_customers_activation_link(): void
+    {
+        Notification::fake();
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->customer()->create();
+        $customer = Customer::factory()->create(['user_id' => $user->id]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/v1/admin/customers/{$customer->id}/resend-invite")
+            ->assertOk();
+
+        Notification::assertSentTo($user, AccountInviteNotification::class);
+    }
 
     public function test_an_admin_can_create_a_customer_with_an_address(): void
     {

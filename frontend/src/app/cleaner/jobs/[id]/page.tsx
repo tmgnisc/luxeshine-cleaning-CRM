@@ -30,6 +30,12 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
     onError: (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Action failed."),
   });
 
+  const clock = useMutation({
+    mutationFn: (action: "clock-in" | "clock-out") => apiSend("post", `cleaner/jobs/${id}/${action}`),
+    onSuccess: (_d, action) => { refresh(); toast.success(action === "clock-in" ? "Clocked in." : "Clocked out."); },
+    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.message : "Action failed."),
+  });
+
   if (isLoading || !j) return <LoadingCards count={1} />;
 
   const addr = j.address_snapshot;
@@ -40,6 +46,9 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
   const beforePhotos = photos.filter((p) => p.type === "before");
   const afterPhotos = photos.filter((p) => p.type === "after");
   const isFinal = j.status === "completed" || j.status === "cancelled";
+  const photosRequired = j.photos_required !== false;
+  // The manual time log is available once the office has confirmed the job.
+  const canClock = j.status === "confirmed" || j.status === "in_progress" || j.status === "completed";
 
   return (
     <div className="space-y-6">
@@ -94,9 +103,37 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
         </Card>
       ) : null}
 
+      {/* Manual time log — clock in/out, separate from the photo workflow */}
+      {canClock ? (
+        <Card className="rounded-2xl">
+          <CardHeader><CardTitle className="text-base">Work time log</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="space-y-2">
+              {j.work_started_at ? (
+                <div className="flex items-center gap-2"><LogIn className="h-4 w-4 text-muted-foreground" /><span className="text-muted-foreground">Clocked in</span><span className="ml-auto font-medium">{formatDateTime(j.work_started_at)}</span></div>
+              ) : null}
+              {j.work_ended_at ? (
+                <div className="flex items-center gap-2"><LogOut className="h-4 w-4 text-muted-foreground" /><span className="text-muted-foreground">Clocked out</span><span className="ml-auto font-medium">{formatDateTime(j.work_ended_at)}</span></div>
+              ) : null}
+            </div>
+            {!j.work_started_at || j.work_ended_at ? (
+              <Button className="w-full" variant={j.work_ended_at ? "outline" : "default"} disabled={clock.isPending} onClick={() => clock.mutate("clock-in")}>
+                <LogIn className="h-4 w-4" /> {j.work_ended_at ? "Clock in again" : "Clock in"}
+              </Button>
+            ) : (
+              <Button className="w-full" variant="outline" disabled={clock.isPending} onClick={() => clock.mutate("clock-out")}>
+                <LogOut className="h-4 w-4" /> Clock out
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
       {/* Photos */}
       <Card className="rounded-2xl">
-        <CardHeader><CardTitle className="text-base">Job photos</CardTitle></CardHeader>
+        <CardHeader>
+          <CardTitle className="text-base">Job photos {photosRequired ? null : <span className="text-xs font-normal text-muted-foreground">(optional for this job)</span>}</CardTitle>
+        </CardHeader>
         <CardContent className="space-y-6">
           <JobPhotoPanel bookingId={j.id} type="before" photos={beforePhotos} disabled={isFinal} onChanged={refresh} />
           <JobPhotoPanel bookingId={j.id} type="after" photos={afterPhotos} disabled={isFinal} onChanged={refresh} />
@@ -106,10 +143,10 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
       {/* Check-in */}
       {j.status === "confirmed" ? (
         <div className="space-y-2">
-          <Button size="lg" className="w-full" disabled={beforePhotos.length === 0 || act.isPending} onClick={() => act.mutate("start")}>
+          <Button size="lg" className="w-full" disabled={(photosRequired && beforePhotos.length === 0) || act.isPending} onClick={() => act.mutate("start")}>
             <LogIn className="h-4 w-4" /> Check in &amp; start job
           </Button>
-          {beforePhotos.length === 0 ? (
+          {photosRequired && beforePhotos.length === 0 ? (
             <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3.5 w-3.5" /> Add at least one before photo to check in.</p>
           ) : null}
         </div>
@@ -118,10 +155,10 @@ export default function CleanerJobDetailPage({ params }: { params: Promise<{ id:
       {/* Check-out */}
       {j.status === "in_progress" ? (
         <div className="space-y-2">
-          <Button size="lg" className="w-full" disabled={afterPhotos.length === 0 || act.isPending} onClick={() => act.mutate("complete")}>
+          <Button size="lg" className="w-full" disabled={(photosRequired && afterPhotos.length === 0) || act.isPending} onClick={() => act.mutate("complete")}>
             <LogOut className="h-4 w-4" /> Check out &amp; complete job
           </Button>
-          {afterPhotos.length === 0 ? (
+          {photosRequired && afterPhotos.length === 0 ? (
             <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Clock className="h-3.5 w-3.5" /> Add at least one after photo to check out.</p>
           ) : null}
         </div>

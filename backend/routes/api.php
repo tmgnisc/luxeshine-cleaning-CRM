@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
+use App\Http\Controllers\Api\V1\Cleaner\AttendanceController;
 use App\Http\Controllers\Api\V1\Cleaner\AvailabilityController;
 use App\Http\Controllers\Api\V1\Cleaner\DashboardController;
 use App\Http\Controllers\Api\V1\Cleaner\JobController;
@@ -126,8 +127,15 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('jobs/{booking}', [JobController::class, 'show']);
         Route::post('jobs/{booking}/start', [JobController::class, 'start']);
         Route::post('jobs/{booking}/complete', [JobController::class, 'complete']);
+        Route::post('jobs/{booking}/clock-in', [JobController::class, 'clockIn']);
+        Route::post('jobs/{booking}/clock-out', [JobController::class, 'clockOut']);
         Route::post('jobs/{booking}/photos', [JobController::class, 'uploadPhotos']);
         Route::delete('jobs/{booking}/photos/{photo}', [JobController::class, 'destroyPhoto']);
+
+        // Employee attendance (one shift per day)
+        Route::get('attendance/today', [AttendanceController::class, 'today']);
+        Route::post('attendance/clock-in', [AttendanceController::class, 'clockIn']);
+        Route::post('attendance/clock-out', [AttendanceController::class, 'clockOut']);
 
         // Reviews
         Route::get('reviews', [CleanerReviewController::class, 'index']);
@@ -225,6 +233,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::get('calendar-feeds', [CalendarFeedController::class, 'index']);
         Route::post('calendar-feeds', [CalendarFeedController::class, 'store']);
         Route::post('calendar-feeds/sync-all', [CalendarFeedController::class, 'syncAll']);
+        Route::post('calendar-feeds/reorder', [CalendarFeedController::class, 'reorder']);
         Route::post('calendar-feeds/{calendarFeed}/sync', [CalendarFeedController::class, 'sync']);
         Route::match(['put', 'patch'], 'calendar-feeds/{calendarFeed}', [CalendarFeedController::class, 'update']);
         Route::delete('calendar-feeds/{calendarFeed}', [CalendarFeedController::class, 'destroy']);
@@ -267,6 +276,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () {
         Route::match(['put', 'patch'], 'customers/{customer}', [CustomerController::class, 'update']);
         Route::delete('customers/{customer}', [CustomerController::class, 'destroy']);
         Route::get('customers/{customer}/bookings', [CustomerController::class, 'bookings']);
+        Route::post('customers/{customer}/resend-invite', [CustomerController::class, 'resendInvite']);
         Route::get('customers/{customer}/addresses', [CustomerAddressController::class, 'index']);
         Route::post('customers/{customer}/addresses', [CustomerAddressController::class, 'store']);
         Route::match(['put', 'patch'], 'customers/{customer}/addresses/{address}', [CustomerAddressController::class, 'update']);

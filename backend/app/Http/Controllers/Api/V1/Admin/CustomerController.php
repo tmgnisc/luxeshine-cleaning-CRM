@@ -140,6 +140,25 @@ class CustomerController extends Controller
         return $this->ok(new CustomerResource($customer));
     }
 
+    /**
+     * Re-send the account activation (set-password) link to a customer. Works
+     * at any time: it issues a fresh password-reset token and emails the invite,
+     * whether or not the customer has set a password yet.
+     */
+    public function resendInvite(Customer $customer): JsonResponse
+    {
+        $user = $customer->user;
+
+        if ($user === null) {
+            return $this->message('This customer has no login account to activate.', 422);
+        }
+
+        $this->accounts->sendInvite($user, 'customer');
+        $this->activity->log('customer.invite_resent', $customer);
+
+        return $this->ok(null, 'Activation link sent to '.$user->email.'.');
+    }
+
     public function update(UpdateCustomerRequest $request, Customer $customer): JsonResponse
     {
         $data = $request->validated();

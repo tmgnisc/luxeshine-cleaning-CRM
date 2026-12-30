@@ -58,6 +58,11 @@ class Cleaner extends Model
         return $this->hasMany(Booking::class);
     }
 
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(CleanerAttendance::class);
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(Review::class);

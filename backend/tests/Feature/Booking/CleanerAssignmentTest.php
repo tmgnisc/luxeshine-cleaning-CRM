@@ -143,15 +143,12 @@ class CleanerAssignmentTest extends TestCase
 
     public function test_assigning_a_cleaner_emails_the_staff_member(): void
     {
-        // Isolate the assign→email mechanic from the admin-approval hold, which
-        // would otherwise defer the staff email until the booking is confirmed.
-        $this->setApprovalRequired(false);
-
         $admin = User::factory()->admin()->create();
         $service = $this->makeService();
         $customer = $this->makeCustomerWithAddress();
         $cleaner = $this->makeCleaner($service);
-        $booking = $this->bookingFor($service, $customer);
+        // Staff are emailed about confirmed work, so assign on a confirmed booking.
+        $booking = $this->bookingFor($service, $customer, ['status' => BookingStatus::Confirmed]);
 
         $this->actingAs($admin)
             ->patchJson("/api/v1/admin/bookings/{$booking->id}/assign", ['cleaner_id' => $cleaner->id])

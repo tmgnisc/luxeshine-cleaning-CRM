@@ -60,10 +60,6 @@ class MultiServiceCleanerTest extends TestCase
 
     public function test_admin_can_assign_multiple_cleaners_and_both_are_notified(): void
     {
-        // Isolate the multi-assign→email mechanic from the admin-approval hold,
-        // which defers staff emails until the booking is confirmed.
-        $this->setApprovalRequired(false);
-
         $admin = User::factory()->admin()->create();
         $customer = $this->makeCustomerWithAddress();
         $service = $this->makeService();
@@ -89,6 +85,14 @@ class MultiServiceCleanerTest extends TestCase
 
         $this->assertDatabaseHas('booking_cleaner', ['booking_id' => $booking, 'cleaner_id' => $first->id]);
         $this->assertDatabaseHas('booking_cleaner', ['booking_id' => $booking, 'cleaner_id' => $second->id]);
+
+        // Assigning a still-pending booking must not email staff yet.
+        Notification::assertNotSentTo($first->user, BookingNotification::class, fn ($n) => $n->event === 'job_assigned');
+
+        // Confirming the booking releases the assignment email to both cleaners.
+        $this->actingAs($admin)
+            ->patchJson("/api/v1/admin/bookings/{$booking}/status", ['status' => 'confirmed'])
+            ->assertOk();
 
         Notification::assertSentTo($first->user, BookingNotification::class, fn ($n) => $n->event === 'job_assigned');
         Notification::assertSentTo($second->user, BookingNotification::class, fn ($n) => $n->event === 'job_assigned');

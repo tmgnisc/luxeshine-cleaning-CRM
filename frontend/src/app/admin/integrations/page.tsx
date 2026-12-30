@@ -21,8 +21,12 @@ import { CalendarCheck, PlugZap, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { CustomerPicker } from "@/components/admin/customer-picker";
 
-function toPayload({ customer, ...rest }: FeedForm) {
-  return { ...rest, customer_id: customer?.id ?? null };
+function toPayload({ customer, fixed_rate, ...rest }: FeedForm) {
+  return {
+    ...rest,
+    customer_id: customer?.id ?? null,
+    fixed_rate: fixed_rate.trim() === "" ? null : Number(fixed_rate),
+  };
 }
 import { toast } from "sonner";
 
@@ -35,9 +39,9 @@ const SOURCES: { value: CalendarFeedSource; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-type FeedForm = { id?: number; name: string; source: CalendarFeedSource; location: string; url: string; is_active: boolean; customer: Customer | null };
+type FeedForm = { id?: number; name: string; source: CalendarFeedSource; location: string; url: string; is_active: boolean; customer: Customer | null; fixed_rate: string; photos_required: boolean };
 
-const EMPTY: FeedForm = { name: "", source: "airbnb", location: "", url: "", is_active: true, customer: null };
+const EMPTY: FeedForm = { name: "", source: "airbnb", location: "", url: "", is_active: true, customer: null, fixed_rate: "", photos_required: true };
 
 /** Minimal customer object for showing an already-linked owner in the picker. */
 const linkedCustomer = (f: CalendarFeed): Customer | null =>
@@ -139,6 +143,9 @@ export default function AdminIntegrationsPage() {
                     {f.name}
                     {f.location ? <span className="block text-xs font-normal text-muted-foreground">{f.location}</span> : null}
                     {f.customer_name ? <span className="block text-xs font-normal text-primary">Billed to {f.customer_name}</span> : null}
+                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                      {f.fixed_rate != null ? `Flat ${f.fixed_rate}/clean` : "No fixed rate"} · {f.photos_required ? "photos required" : "photos optional"}
+                    </span>
                   </TableCell>
                   <TableCell><Badge variant="secondary">{SOURCES.find((s) => s.value === f.source)?.label ?? f.source}</Badge></TableCell>
                   <TableCell className="text-sm">
@@ -158,7 +165,7 @@ export default function AdminIntegrationsPage() {
                       <Button size="icon" variant="ghost" title="Sync now" onClick={() => sync.mutate(f.id)} disabled={sync.isPending}>
                         <RefreshCw className="h-4 w-4" />
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => setForm({ id: f.id, name: f.name, source: f.source, location: f.location ?? "", url: f.url, is_active: f.is_active, customer: linkedCustomer(f) })}>
+                      <Button size="sm" variant="outline" onClick={() => setForm({ id: f.id, name: f.name, source: f.source, location: f.location ?? "", url: f.url, is_active: f.is_active, customer: linkedCustomer(f), fixed_rate: f.fixed_rate != null ? String(f.fixed_rate) : "", photos_required: f.photos_required })}>
                         Edit
                       </Button>
                       <Button size="icon" variant="ghost" className="text-destructive" title="Delete" onClick={() => setDeleteFeed(f)}>
@@ -200,6 +207,17 @@ export default function AdminIntegrationsPage() {
                 <Label>Customer / owner <span className="font-normal text-muted-foreground">(prefills bookings made from this calendar)</span></Label>
                 <CustomerPicker value={form.customer} onChange={(c) => setForm({ ...form, customer: c })} placeholder="Type the property owner's name…" />
               </div>
+              <div className="space-y-1.5">
+                <Label>Fixed turnover rate <span className="font-normal text-muted-foreground">(optional — prefills a flat price when converting a stay to a job)</span></Label>
+                <Input type="number" min={0} step="0.01" inputMode="decimal" value={form.fixed_rate} onChange={(e) => setForm({ ...form, fixed_rate: e.target.value })} placeholder="e.g. 120.00" />
+              </div>
+              <label className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3">
+                <span className="space-y-0.5">
+                  <span className="block text-sm font-medium">Photos required on jobs</span>
+                  <span className="block text-xs text-muted-foreground">When on, staff must add before &amp; after photos to start and finish a job from this feed. Turn off to make photos optional.</span>
+                </span>
+                <Switch checked={form.photos_required} onCheckedChange={(v) => setForm({ ...form, photos_required: v })} />
+              </label>
               <div className="space-y-1.5">
                 <Label>iCal URL</Label>
                 <Input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://www.airbnb.com/calendar/ical/….ics?t=…" />

@@ -132,6 +132,9 @@ export interface Booking {
   cancelled_at: string | null;
   started_at: string | null;
   completed_at: string | null;
+  work_started_at?: string | null;
+  work_ended_at?: string | null;
+  photos_required?: boolean;
   address_snapshot: Record<string, string | null> | null;
   customer_id: number;
   service_id: number;
@@ -381,6 +384,8 @@ export interface CalendarFeed {
   location: string | null;
   customer_id: number | null;
   customer_name: string | null;
+  fixed_rate: number | null;
+  photos_required: boolean;
   url: string;
   is_active: boolean;
   last_synced_at: string | null;
@@ -396,6 +401,8 @@ export interface CalendarEvent {
   feed_name?: string;
   feed_location?: string | null;
   feed_customer_id?: number | null;
+  feed_fixed_rate?: number | null;
+  feed_photos_required?: boolean;
   source?: CalendarFeedSource;
   uid: string;
   summary: string | null;

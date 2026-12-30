@@ -23,6 +23,8 @@ class CalendarFeedResource extends JsonResource
             'location' => $this->location,
             'customer_id' => $this->customer_id,
             'customer_name' => $this->customer?->user?->name,
+            'fixed_rate' => $this->fixed_rate !== null ? (float) $this->fixed_rate : null,
+            'photos_required' => (bool) $this->photos_required,
             'url' => $this->url,
             'is_active' => $this->is_active,
             'last_synced_at' => $this->last_synced_at?->toIso8601String(),

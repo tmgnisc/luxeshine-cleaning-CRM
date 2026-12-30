@@ -4,6 +4,8 @@ namespace Tests\Feature\Admin;
 
 use App\Models\CalendarEvent;
 use App\Models\CalendarFeed;
+use App\Models\Customer;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\IcalSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -81,6 +83,58 @@ class CalendarFeedTest extends TestCase
             'uid' => 'reservation-abc@airbnb.com',
             'status' => 'reserved',
         ]);
+    }
+
+    public function test_converting_a_stay_inherits_the_feed_fixed_rate_and_photo_policy(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $customer = Customer::factory()->create();
+        $service = Service::factory()->create(['price_per_hour' => 50, 'default_duration_hours' => 2]);
+
+        $feed = CalendarFeed::create([
+            'name' => 'Beach House',
+            'source' => 'airbnb',
+            'url' => 'https://example.test/ical.ics',
+            'fixed_rate' => 120,
+            'photos_required' => false,
+        ]);
+        $event = CalendarEvent::create([
+            'calendar_feed_id' => $feed->id,
+            'uid' => 'stay-1@airbnb.com',
+            'summary' => 'Reserved',
+            'status' => 'reserved',
+            'starts_on' => '2026-12-20',
+            'ends_on' => '2026-12-23',
+        ]);
+
+        // No price_type sent — the feed's flat rate should drive the price.
+        $this->actingAs($admin)
+            ->postJson("/api/v1/admin/calendar-events/{$event->id}/convert", [
+                'customer_id' => $customer->id,
+                'service_ids' => [$service->id],
+                'scheduled_date' => '2026-12-23',
+                'start_time' => '11:00',
+                'duration_hours' => 2,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.price_type', 'fixed')
+            ->assertJsonPath('data.total_price', 120)
+            ->assertJsonPath('data.photos_required', false);
+    }
+
+    public function test_an_admin_can_reorder_property_calendars(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $a = CalendarFeed::create(['name' => 'Alpha', 'source' => 'airbnb', 'url' => 'https://e.test/a.ics']);
+        $b = CalendarFeed::create(['name' => 'Bravo', 'source' => 'airbnb', 'url' => 'https://e.test/b.ics']);
+        $c = CalendarFeed::create(['name' => 'Charlie', 'source' => 'airbnb', 'url' => 'https://e.test/c.ics']);
+
+        $this->actingAs($admin)
+            ->postJson('/api/v1/admin/calendar-feeds/reorder', ['ids' => [$c->id, $a->id, $b->id]])
+            ->assertOk();
+
+        $ordered = $this->actingAs($admin)->getJson('/api/v1/admin/calendar-feeds')->json('data');
+        $this->assertSame([$c->id, $a->id, $b->id], array_column($ordered, 'id'));
     }
 
     public function test_syncing_prunes_reservations_that_left_the_feed(): void

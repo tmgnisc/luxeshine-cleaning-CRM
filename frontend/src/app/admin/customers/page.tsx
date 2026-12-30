@@ -20,7 +20,7 @@ import { apiGetPage, apiSend, ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { Booking, BulkDeleteResult, Customer } from "@/lib/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, CalendarPlus, ClipboardCheck, Download, FileText, Pencil, Plus, Users } from "lucide-react";
+import { Building2, CalendarPlus, ClipboardCheck, Download, FileText, Mail, Pencil, Plus, Users } from "lucide-react";
 import type { BookingType } from "@/lib/types";
 import Link from "next/link";
 import { useState } from "react";
@@ -65,6 +65,12 @@ export default function AdminCustomersPage() {
       qc.invalidateQueries({ queryKey: ["admin", "customers"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not delete selection."),
+  });
+
+  const resendInvite = useMutation({
+    mutationFn: (id: number) => apiSend<null>("post", `admin/customers/${id}/resend-invite`),
+    onSuccess: () => toast.success("Activation link sent to the customer."),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not send the activation link."),
   });
 
   return (
@@ -167,6 +173,7 @@ export default function AdminCustomersPage() {
                         <ClipboardCheck className="h-3.5 w-3.5" /> Quote
                       </Button>
                       <Button size="sm" variant="outline" onClick={() => setEditing(c)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>
+                      <Button size="sm" variant="outline" onClick={() => resendInvite.mutate(c.id)} disabled={resendInvite.isPending} title="Email this customer a fresh activation / set-password link"><Mail className="h-3.5 w-3.5" /> Resend link</Button>
                       <Button size="sm" variant="outline" onClick={() => setHistoryFor(c)}>History</Button>
                     </div>
                   </TableCell>

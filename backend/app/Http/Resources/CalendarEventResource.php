@@ -22,6 +22,8 @@ class CalendarEventResource extends JsonResource
             'feed_name' => $this->whenLoaded('feed', fn () => $this->feed->name),
             'feed_location' => $this->whenLoaded('feed', fn () => $this->feed->location),
             'feed_customer_id' => $this->whenLoaded('feed', fn () => $this->feed->customer_id),
+            'feed_fixed_rate' => $this->whenLoaded('feed', fn () => $this->feed->fixed_rate !== null ? (float) $this->feed->fixed_rate : null),
+            'feed_photos_required' => $this->whenLoaded('feed', fn () => (bool) $this->feed->photos_required),
             'source' => $this->whenLoaded('feed', fn () => $this->feed->source),
             'uid' => $this->uid,
             'summary' => $this->summary,

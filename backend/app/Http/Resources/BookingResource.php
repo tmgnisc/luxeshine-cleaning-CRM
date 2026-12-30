@@ -59,6 +59,9 @@ class BookingResource extends JsonResource
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'started_at' => $this->started_at?->toIso8601String(),
             'completed_at' => $this->completed_at?->toIso8601String(),
+            'work_started_at' => $this->work_started_at?->toIso8601String(),
+            'work_ended_at' => $this->work_ended_at?->toIso8601String(),
+            'photos_required' => (bool) $this->photos_required,
             'address_snapshot' => $this->address_snapshot,
 
             'customer_id' => $this->customer_id,

@@ -5,17 +5,18 @@ import { NotesEditor, saveStayNotes } from "@/components/admin/notes-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiSend } from "@/lib/api";
 import { formatDate, formatTime24 } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Booking, PropertyCalendar, PropertyReservation } from "@/lib/types";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   differenceInCalendarDays, eachDayOfInterval, format, isSameDay, isSameMonth,
   isWeekend, parseISO, startOfMonth,
 } from "date-fns";
-import { Briefcase, CalendarCheck, CalendarPlus, Home, Info, LogIn, LogOut, MapPin, Moon, Plus, UserRound } from "lucide-react";
+import { Briefcase, CalendarCheck, CalendarPlus, GripVertical, Home, Info, LogIn, LogOut, MapPin, Moon, Plus, UserRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 /** Everything needed to open the booking form prefilled. */
 export interface BookingPrefill {
@@ -26,6 +27,8 @@ export interface BookingPrefill {
   jobNotes?: string | null;
   /** The Airbnb/iCal stay being converted into a job, if any. */
   eventId?: number | null;
+  /** The feed's agreed flat turnover price, prefilled onto the new job. */
+  fixedRate?: number | null;
 }
 
 type Selected = { property: PropertyCalendar; reservation: PropertyReservation } | null;
@@ -161,11 +164,45 @@ export function MultiCalendar({
     return segs;
   }, [days]);
 
+  const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "calendars", fromKey, toKey],
     queryFn: () => apiGet<PropertyCalendar[]>("admin/schedule/calendars", { params: { from: fromKey, to: toKey } }),
   });
-  const properties = data ?? [];
+
+  // Local row order so a drag feels instant; seeded from (and reconciled with)
+  // the server order, which is persisted via the reorder endpoint.
+  const [order, setOrder] = useState<number[]>([]);
+  useEffect(() => {
+    const ids = (data ?? []).map((p) => p.id);
+    setOrder((prev) => {
+      const kept = prev.filter((id) => ids.includes(id));
+      const added = ids.filter((id) => !kept.includes(id));
+      return [...kept, ...added];
+    });
+  }, [data]);
+
+  const byId = useMemo(() => new Map((data ?? []).map((p) => [p.id, p])), [data]);
+  // Fall back to server order on the first render before the order effect runs,
+  // so the list never flashes empty.
+  const properties = order.length
+    ? order.map((id) => byId.get(id)).filter((p): p is PropertyCalendar => p !== undefined)
+    : (data ?? []);
+
+  const [rowDragId, setRowDragId] = useState<number | null>(null);
+  const reorder = useMutation({
+    mutationFn: (ids: number[]) => apiSend("post", "admin/calendar-feeds/reorder", { ids }),
+    onError: () => { toast.error("Could not save the new order."); qc.invalidateQueries({ queryKey: ["admin", "calendars"] }); },
+  });
+
+  const moveRow = (dragId: number, overId: number) => {
+    if (dragId === overId) return;
+    const next = order.filter((id) => id !== dragId);
+    const at = next.indexOf(overId);
+    next.splice(at, 0, dragId);
+    setOrder(next);
+    reorder.mutate(next);
+  };
 
   // Bring the cursor month (or today) into view when it changes.
   const cursorKey = format(cursor, "yyyy-MM");
@@ -450,11 +487,26 @@ export function MultiCalendar({
               const rowH = Math.max(lanes * laneH + 12, 48);
               const bookNote = `Clean at ${property.name}${property.location ? ` — ${property.location}` : ""}`;
               return (
-                <div key={property.id} className="flex border-b last:border-b-0">
+                <div
+                  key={property.id}
+                  className={cn("flex border-b last:border-b-0", rowDragId === property.id && "opacity-50")}
+                  onDragOver={(e) => { if (rowDragId !== null) e.preventDefault(); }}
+                  onDrop={(e) => { e.preventDefault(); if (rowDragId !== null) moveRow(rowDragId, property.id); setRowDragId(null); }}
+                >
                   <div
-                    className={cn(stickyCol, "z-20 flex flex-col justify-center gap-0.5 px-3 py-2")}
+                    className={cn(stickyCol, "z-20 flex items-center gap-1.5 px-2 py-2")}
                     style={{ width: nameW, minWidth: nameW }}
                   >
+                    <span
+                      draggable
+                      onDragStart={() => setRowDragId(property.id)}
+                      onDragEnd={() => setRowDragId(null)}
+                      title="Drag to reorder"
+                      className="shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+                    >
+                      <GripVertical className="h-4 w-4" />
+                    </span>
+                    <div className="flex min-w-0 flex-col justify-center gap-0.5">
                     <span className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
                       <Home className="hidden h-3.5 w-3.5 shrink-0 text-primary sm:block" />
                       <span className="line-clamp-2 sm:truncate" title={property.name}>{property.name}</span>
@@ -464,6 +516,7 @@ export function MultiCalendar({
                         <MapPin className="h-3 w-3 shrink-0" /><span className="truncate">{property.location}</span>
                       </span>
                     ) : null}
+                    </div>
                   </div>
 
                   <div className="relative" style={{ width: trackW, height: rowH }}>

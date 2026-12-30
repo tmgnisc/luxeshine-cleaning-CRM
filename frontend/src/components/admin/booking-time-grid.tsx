@@ -276,7 +276,7 @@ export function BookingTimeGrid({
                           movedRef.current = false;
                           setDrag({ id: b.id, mode: "move", dayIndex, start, durationH: b.duration_hours, pointerX: e.clientX, pointerY: e.clientY, deltaMin: 0, deltaDay: 0 });
                         }}
-                        title={`${blockTime(b.start_time, time24)} · ${b.duration_hours}h · ${b.service?.name ?? ""} — ${b.customer?.name ?? ""}`}
+                        title={`${blockTime(b.start_time, time24)} · ${b.duration_hours}h · ${b.service?.name ?? ""} — ${b.customer?.name ?? ""}${b.cleaner?.name ? `\nStaff: ${b.cleaner.name}` : "\nUnassigned"}`}
                         style={{
                           top,
                           height,
@@ -299,6 +299,11 @@ export function BookingTimeGrid({
                         </div>
                         <div className="truncate font-medium">{b.customer?.name ?? b.service?.name}</div>
                         {height > 42 ? <div className="truncate text-[10px] opacity-80">{b.service?.name}</div> : null}
+                        {height > 56 ? (
+                          <div className={cn("truncate text-[10px]", b.cleaner?.name ? "opacity-90" : "italic opacity-70")}>
+                            {b.cleaner?.name ? `👤 ${b.cleaner.name}` : "Unassigned"}
+                          </div>
+                        ) : null}
                         {onResize ? (
                           <div
                             onPointerDown={(e) => {
