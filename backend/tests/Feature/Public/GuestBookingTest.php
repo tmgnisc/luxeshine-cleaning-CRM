@@ -45,6 +45,10 @@ class GuestBookingTest extends TestCase
 
     public function test_a_guest_can_book_without_an_account(): void
     {
+        // This covers the immediate acknowledgement email, so disable the
+        // admin-approval hold that would otherwise defer it until confirmation.
+        $this->setApprovalRequired(false);
+
         $service = $this->makeService();
 
         $response = $this->postJson('/api/v1/public/bookings', $this->payload($service->id));

@@ -60,6 +60,10 @@ class MultiServiceCleanerTest extends TestCase
 
     public function test_admin_can_assign_multiple_cleaners_and_both_are_notified(): void
     {
+        // Isolate the multi-assign→email mechanic from the admin-approval hold,
+        // which defers staff emails until the booking is confirmed.
+        $this->setApprovalRequired(false);
+
         $admin = User::factory()->admin()->create();
         $customer = $this->makeCustomerWithAddress();
         $service = $this->makeService();

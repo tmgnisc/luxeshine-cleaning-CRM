@@ -9,6 +9,7 @@ use App\Models\CleanerWorkingHour;
 use App\Models\Customer;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\SettingsService;
 use Database\Seeders\SettingSeeder;
 
 trait BuildsBookingScenario
@@ -16,6 +17,20 @@ trait BuildsBookingScenario
     protected function seedSettings(): void
     {
         $this->seed(SettingSeeder::class);
+    }
+
+    /**
+     * Toggle the "hold customer/staff emails until an admin approves the
+     * booking" gate. Tests that assert an email fires the instant a booking is
+     * created or a cleaner is assigned turn this off to isolate that mechanic;
+     * approval-gating itself is covered by its own test.
+     */
+    protected function setApprovalRequired(bool $required): void
+    {
+        app(SettingsService::class)->setMany(
+            ['require_admin_approval' => $required],
+            ['require_admin_approval' => 'bool'],
+        );
     }
 
     protected function makeService(array $overrides = []): Service

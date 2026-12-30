@@ -524,7 +524,33 @@ class BookingService
         $booking->load(['customer.user', 'service', 'cleaner.user']);
         $this->dispatchStatusNotifications($booking, $to, $actor, $cancellationReason);
 
+        // Approving a pending booking (confirming it) is what releases the
+        // staff assignment emails that were held back while it awaited sign-off.
+        if ($from === BookingStatus::Pending
+            && $to === BookingStatus::Confirmed
+            && $this->settings->bool('require_admin_approval', true)) {
+            $this->releaseHeldStaffNotifications($booking);
+        }
+
         return $booking;
+    }
+
+    /**
+     * Notify every cleaner currently assigned to a just-approved booking that
+     * they have the job. Used when confirmation releases assignment emails that
+     * were held while the booking was still pending admin approval.
+     */
+    private function releaseHeldStaffNotifications(Booking $booking): void
+    {
+        $cleanerIds = $booking->cleaners()->pluck('cleaners.id')->map(fn ($id): int => (int) $id)->all();
+
+        if ($cleanerIds === [] && $booking->cleaner_id !== null) {
+            $cleanerIds = [(int) $booking->cleaner_id];
+        }
+
+        foreach ($cleanerIds as $id) {
+            $this->notifyAssignedCleaner($booking, $id, 'job_assigned');
+        }
     }
 
     private function recalculateCompletedJobs(int $cleanerId): void

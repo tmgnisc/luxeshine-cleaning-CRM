@@ -22,6 +22,7 @@ class SettingSeeder extends Seeder
             ['key' => 'booking_lead_time_hours', 'value' => '24', 'type' => 'int'],
             ['key' => 'cancellation_cutoff_hours', 'value' => '12', 'type' => 'int'],
             ['key' => 'accepting_bookings', 'value' => '1', 'type' => 'bool'],
+            ['key' => 'require_admin_approval', 'value' => '1', 'type' => 'bool'],
             ['key' => 'maintenance_mode', 'value' => '0', 'type' => 'bool'],
             ['key' => 'maintenance_message', 'value' => 'We are briefly down for maintenance and will be back shortly.', 'type' => 'string'],
             ['key' => 'business_open_time', 'value' => '08:00', 'type' => 'string'],

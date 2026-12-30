@@ -109,6 +109,15 @@ export default function AdminSettingsPage() {
             <span className="text-sm font-medium">Accepting new bookings</span>
             <Switch checked={bool("accepting_bookings")} onCheckedChange={(v) => set("accepting_bookings", v)} />
           </label>
+          <label className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3">
+            <span className="space-y-0.5">
+              <span className="block text-sm font-medium">Require admin approval before notifying</span>
+              <span className="block text-xs text-muted-foreground">
+                When on, a new booking or reschedule request is held: the customer and the assigned cleaner are only emailed once you confirm the booking. You and your team still get the internal alert straight away.
+              </span>
+            </span>
+            <Switch checked={bool("require_admin_approval")} onCheckedChange={(v) => set("require_admin_approval", v)} />
+          </label>
           <label className="flex items-center justify-between rounded-xl border px-4 py-3">
             <span className="text-sm font-medium">Maintenance mode</span>
             <Switch checked={bool("maintenance_mode")} onCheckedChange={(v) => set("maintenance_mode", v)} />
